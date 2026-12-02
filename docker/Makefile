@@ -1,4 +1,4 @@
-IMAGE_NAME ?= zion
+IMAGE_NAME ?= zion-client
 
 .PHONY: build run clean delete-images
 

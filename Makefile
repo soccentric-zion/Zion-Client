@@ -15,7 +15,7 @@ JOBS := $(shell nproc)
 # QEMU ARM64 emulation can't sustain as many parallel GCC processes as the
 # host; cap Docker cross-builds to avoid cc1plus segfaults under heavy load.
 DOCKER_JOBS := $(shell echo $$(( $(shell nproc) < 4 ? $(shell nproc) : 4 )))
-DOCKER_IMAGE := zion
+DOCKER_IMAGE := zion-client
 
 # Mount the *parent* Zion/ directory so both Zion-Client and Zion-HAL
 # are visible inside the container (CMakeLists.txt references ../Zion-HAL/...).

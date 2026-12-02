@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y \
     cmake \
     git \
     wget \
+    ca-certificates \
     protobuf-compiler \
     libprotobuf-dev \
     libprotoc-dev \
