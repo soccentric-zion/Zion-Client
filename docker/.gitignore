@@ -1,0 +1,3 @@
+# SiliconCentric SDK installer — copied into docker/ by bootstrap.sh
+# (copy_sdk). Huge file; NEVER commit it.
+sdk.sh
