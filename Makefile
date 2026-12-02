@@ -23,6 +23,10 @@ Zion_ROOT := $(shell dirname $(realpath $(CURDIR)))
 DOCKER_SRC_DIR         := /workspace/Zion-Client
 DOCKER_CROSS_BUILD_DIR := $(DOCKER_SRC_DIR)/build/cross
 
+# Test names defined by the client tests/CMakeLists.txt. The HAL subproject
+# also registers its own tests, so filter to the client set.
+CLIENT_TEST_REGEX := serializer_tests|runner_tests
+
 # Host architecture as shown by file(1) (e.g. x86-64, aarch64)
 HOST_ARCH := $(shell uname -m | sed 's/x86_64/x86-64/')
 
@@ -119,7 +123,7 @@ docker-build: docker-image ## Build project with Docker/Ninja
 
 docker-test: docker-build
 	@echo "Running tests in Docker (ARM64 via QEMU)..."
-	$(DOCKER_RUN) "cd $(DOCKER_CROSS_BUILD_DIR) && ctest --output-on-failure"
+	$(DOCKER_RUN) "cd $(DOCKER_CROSS_BUILD_DIR) && ctest -R '$(CLIENT_TEST_REGEX)' --output-on-failure"
 
 docker-clean: docker-image ## Clean Docker build artifacts
 	@echo "Cleaning Docker build directory..."
