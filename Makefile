@@ -1,7 +1,7 @@
 # Master Makefile for ACU Full Test Project
 # Docker-based builds: the default (and only) build path is Docker.
 
-.DEFAULT_GOAL := help
+.DEFAULT_GOAL := all
 
 .PHONY: all build clean test format cppcheck doc help
 .PHONY: docker-build docker-configure docker-clean docker-shell docker-install docker-image docker-test
