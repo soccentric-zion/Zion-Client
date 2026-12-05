@@ -1,29 +1,15 @@
 # Basecamp pipeline. Stages run in order; the first failure stops the run.
-# Assumes a clean Debian/Ubuntu runner with root or passwordless sudo.
+# Runs on a stock Ubuntu with make and Docker installed and the user in the
+# docker group. No sudo is used anywhere.
 version: 1
 
 stages:
-  # Install the only host tools needed: make, git and Docker.
   - name: setup
-    run: |
-      SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO=sudo
-      $SUDO apt-get update
-      $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y make git curl ca-certificates
-      command -v docker >/dev/null 2>&1 || $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
-      docker buildx version >/dev/null 2>&1 || $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y docker-buildx
-      $SUDO docker info >/dev/null 2>&1 || $SUDO systemctl start docker
-  # The build compiles against the HAL repo checked out alongside this one.
-  - name: fetch-hal
-    run: |
-      [ -d ../Zion-HAL ] || git clone --depth 1 https://github.com/soccentric-zion/Zion-HAL.git ../Zion-HAL
-  # Lets an x86 runner execute the arm64 build container.
-  - name: arm64-emulation
-    run: |
-      [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || docker run --privileged --rm tonistiigi/binfmt --install arm64
+    run: make setup
   - name: build
-    run: script -qec 'make build' /dev/null
+    run: make build
   - name: test
-    run: script -qec 'make test' /dev/null
+    run: make test
   - name: lint
-    run: script -qec 'make lint' /dev/null
+    run: make lint
     allow_failure: true
