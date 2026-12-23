@@ -265,7 +265,7 @@ spdlog::set_level(spdlog::level::debug);// Change from ::info
 - **Test connectivity**: `grpcurl -plaintext <server_ip>:50051 list`
 - **GitHub Issues**: Report bugs with full logs and config (redact sensitive data) --- ## License
 
-MIT. See [LICENSE](LICENSE). --- ## Contributing 1. Fork the repository
+AGPL-3.0 or a production license, see [License](#license). --- ## Contributing 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/my-adapter`)
 3. Commit changes (`git commit -am 'Add XYZ adapter'`)
 4. Push to branch (`git push origin feature/my-adapter`)
@@ -277,3 +277,12 @@ MIT. See [LICENSE](LICENSE). --- ## Contributing 1. Fork the repository
 - Uses gRPC for efficient client-server communication
 - Protocol Buffers for portable serialization
 - SQLite3 for durable local storage --- **Questions?** Contact the Zion development team or file an issue on GitHub.
+
+## License
+
+Dual licensed.
+
+- **AGPL-3.0-only:** free for personal use, education, research and prototyping. You can also ship it if you publish your source as the [AGPL](LICENSE) requires.
+- **Production license:** for products that keep their source closed, contact info@soccentric.com.
+
+Third-party code in this repository keeps its own license.
