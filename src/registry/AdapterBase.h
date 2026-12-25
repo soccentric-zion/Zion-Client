@@ -20,6 +20,12 @@
 
 namespace zion::client {
 
+// The tests to run out of `available`: those named in the module Config, or all
+// of them when it names none. Every module with an adapter keeps its
+// `repeated string test_names` at field 1.
+std::vector<std::string> chosen_tests(const std::vector<uint8_t>& config_bytes,
+                                      std::vector<std::string> available);
+
 class AdapterBase {
 public:
     virtual ~AdapterBase() = default;

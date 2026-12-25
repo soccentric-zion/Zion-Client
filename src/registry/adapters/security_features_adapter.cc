@@ -13,8 +13,7 @@ SecurityFeaturesAdapter::~SecurityFeaturesAdapter() = default;
 
 std::vector<hal::TestResult> SecurityFeaturesAdapter::run(int mode,
                                                       const std::vector<uint8_t>& config_bytes) {
-    (void)config_bytes;
-    auto test_names = hal_->getAvailableTests();
+    auto test_names = chosen_tests(config_bytes, hal_->getAvailableTests());
     auto results    = hal_->runSelectedTests(test_names);
     for (auto& r : results) {
         if (r.module_id.empty()) r.module_id = "security_features";

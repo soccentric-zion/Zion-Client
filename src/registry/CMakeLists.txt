@@ -1,5 +1,6 @@
 add_library(zion_registry STATIC
     ModuleRegistry.cc
+    AdapterBase.cc
     AdapterRegistry.cc
     # ── Real adapters (35 HAL-backed modules) ────────────────────────────
     adapters/audio_interfaces_adapter.cc

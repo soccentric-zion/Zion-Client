@@ -9,9 +9,12 @@
 // Uses an in-memory Spool (:memory:) and a no-op StreamClient stub.
 
 #include <gtest/gtest.h>
+#include <google/protobuf/unknown_field_set.h>
 
 #include "run/RunOrchestrator.h"
 #include "hal_bridge/ResultSerializer.h"
+#include "registry/AdapterRegistry.h"
+#include "registry/adapters/gpio_adapter.h"
 #include "client_service.pb.h"
 
 #include <chrono>
@@ -300,6 +303,43 @@ TEST(RunOrchestrator, RunningRunIsKeptWhenItsBatchesAreAcked) {
     for (const auto& row : spool->fetch_unacked(10))
         orch.on_batch_ack(row.run_id, row.batch_seq);
     EXPECT_TRUE(listed(*spool, "run_live"));
+}
+
+// ─── Only the chosen tests run ───────────────────────────────────────────────
+
+TEST(RunOrchestrator, OnlyTheSelectedTestRuns) {
+    auto spool = make_mem_spool();
+    auto stream = make_stub_stream();
+    AdapterRegistry adapters;
+    adapters.register_adapter(std::make_unique<GpioAdapter>());
+    RunOrchestrator orch(*spool, stream,
+        [&](const std::string& id, int mode, const std::vector<uint8_t>& cfg) {
+            return adapters.invoke(id, mode, cfg);
+        });
+
+    // A hal.modules.gpio.Config: field 1, repeated string test_names.
+    google::protobuf::UnknownFieldSet gpio_config;
+    gpio_config.AddLengthDelimited(1)->assign("testGpioin1");
+    std::string value;
+    ASSERT_TRUE(gpio_config.SerializeToString(&value));
+    auto cfg = make_configure("run_sel", "gpio", 1);
+    cfg.mutable_module_config()->set_type_url("type.googleapis.com/hal.modules.gpio.Config");
+    cfg.mutable_module_config()->set_value(value);
+
+    orch.on_configure(cfg);
+    orch.on_start("run_sel");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    orch.stop_all();
+
+    auto batches = spool->fetch_unacked(10);
+    ASSERT_EQ(batches.size(), 1u);
+    TestResultBatch batch;
+    ASSERT_TRUE(batch.ParseFromArray(batches[0].payload.data(),
+                                     static_cast<int>(batches[0].payload.size())));
+    ASSERT_EQ(batch.samples_size(), 1);
+    hal::common::TestResult result;
+    ASSERT_TRUE(batch.samples(0).payload().UnpackTo(&result));
+    EXPECT_EQ(result.name(), "testGpioin1");
 }
 
 } // namespace

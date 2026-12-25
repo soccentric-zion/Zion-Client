@@ -16,10 +16,8 @@ CpuAdapter::~CpuAdapter() = default;
 
 std::vector<hal::TestResult> CpuAdapter::run(int mode,
                                                const std::vector<uint8_t>& config_bytes) {
-    (void)config_bytes;  // config parsing deferred to Phase 3
-
     // Run all tests synchronously for this tick.
-    auto test_names = hal_->getAvailableTests();
+    auto test_names = chosen_tests(config_bytes, hal_->getAvailableTests());
     auto results    = hal_->runSelectedTests(test_names);
 
     // Adapters MUST set module_id (TestBase::runSelectedTests does not).
