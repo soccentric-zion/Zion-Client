@@ -45,6 +45,9 @@ using HalInvokeFn = std::function<
                                   int mode,
                                   const std::vector<uint8_t>& config_bytes)>;
 
+// Why a module cannot be run; empty when it can.
+using RefusalFn = std::function<std::string(const std::string& module_id)>;
+
 struct RunContext {
     std::string              run_id;
     std::string              module_id;
@@ -65,7 +68,9 @@ struct RunContext {
 
 class RunOrchestrator {
 public:
-    RunOrchestrator(Spool& spool, StreamClient& stream, HalInvokeFn hal_fn);
+    // Without `refusal` every module is accepted.
+    RunOrchestrator(Spool& spool, StreamClient& stream, HalInvokeFn hal_fn,
+                    RefusalFn refusal = {});
     ~RunOrchestrator();
 
     RunOrchestrator(const RunOrchestrator&)            = delete;
@@ -110,6 +115,7 @@ private:
     Spool&          spool_;
     StreamClient&   stream_;
     HalInvokeFn     hal_fn_;
+    RefusalFn       refusal_;
 
     mutable std::mutex mtx_;
     std::unordered_map<std::string, RunEntry> runs_;

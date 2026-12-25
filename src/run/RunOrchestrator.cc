@@ -20,8 +20,10 @@ namespace zion::client {
 
 RunOrchestrator::RunOrchestrator(Spool& spool,
                                    StreamClient& stream,
-                                   HalInvokeFn hal_fn)
-    : spool_(spool), stream_(stream), hal_fn_(std::move(hal_fn)) {
+                                   HalInvokeFn hal_fn,
+                                   RefusalFn refusal)
+    : spool_(spool), stream_(stream), hal_fn_(std::move(hal_fn)),
+      refusal_(std::move(refusal)) {
     spool_.forget_finished_runs();  // left over from before a restart
 }
 
@@ -38,14 +40,23 @@ void RunOrchestrator::on_configure(const ConfigureRun& msg) {
     spdlog::info("orchestrator: ConfigureRun run_id={} module={} mode={}",
                  run_id, msg.module_id(), static_cast<int>(msg.mode()));
 
+    const std::string why_not = refusal_ ? refusal_(msg.module_id()) : "";
+
     std::lock_guard<std::mutex> lk(mtx_);
-    pending_configs_[run_id] = msg;
 
     // Send ACK back to server.
     ClientMessage ack_msg;
     auto* ack = ack_msg.mutable_configure_ack();
     ack->set_run_id(run_id);
-    ack->set_ok(true);
+    ack->set_ok(why_not.empty());
+    if (why_not.empty()) {
+        pending_configs_[run_id] = msg;
+    } else {
+        spdlog::warn("orchestrator: refused run_id={}: {}", run_id, why_not);
+        pending_configs_.erase(run_id);
+        ack->set_error(why_not);
+        ack->set_field("module_id");
+    }
     stream_.send(std::move(ack_msg));
 }
 

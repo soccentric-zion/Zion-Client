@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <thread>
 #include <unistd.h>
@@ -132,6 +133,40 @@ TEST(App, ResendsEverythingUnsentOnEveryConnect) {
     server.start();
     ASSERT_TRUE(server.wait(all_of_it));
     EXPECT_TRUE(server.received().front().has_hello());
+}
+
+TEST(App, RefusesModulesItCannotRun) {
+    FakeServer server;
+    Board board(server);
+    board.cfg.modules_yaml_path = (board.dir / "modules.yaml").string();
+    std::ofstream(board.cfg.modules_yaml_path)
+        << "modules:\n  - id: accelerometer\n  - id: cpu\n";
+    Daemon daemon(board.cfg);
+    ASSERT_TRUE(server.wait(has_hello));
+
+    for (const char* module : {"warp_drive", "accelerometer", "cpu"}) {
+        ServerMessage msg;
+        auto* configure = msg.mutable_configure_run();
+        configure->set_run_id(module);
+        configure->set_module_id(module);
+        configure->set_mode(hal::common::SINGLE_SHOT);
+        server.send(msg);
+    }
+
+    std::map<std::string, ConfigureAck> acks;
+    ASSERT_TRUE(server.wait([&](const std::vector<ClientMessage>& msgs) {
+        for (const auto& m : msgs)
+            if (m.has_configure_ack()) acks[m.configure_ack().run_id()] = m.configure_ack();
+        return acks.size() == 3;
+    }));
+    EXPECT_FALSE(acks["warp_drive"].ok());
+    EXPECT_EQ(acks["warp_drive"].error(), "unknown module: warp_drive");
+    EXPECT_EQ(acks["warp_drive"].field(), "module_id");
+    EXPECT_FALSE(acks["accelerometer"].ok());
+    EXPECT_EQ(acks["accelerometer"].error(),
+              "module accelerometer cannot be tested yet: there is no test code for it");
+    EXPECT_TRUE(acks["cpu"].ok());
+    EXPECT_TRUE(acks["cpu"].error().empty());
 }
 
 // A client whose config says nothing about modules finds the installed list.

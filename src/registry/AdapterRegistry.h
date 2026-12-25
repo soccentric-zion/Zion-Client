@@ -31,6 +31,9 @@ public:
     // Returns true when an adapter for `module_id` is registered.
     bool has_adapter(const std::string& module_id) const;
 
+    // Why `module_id` cannot be run; empty when it can.
+    std::string refusal(const std::string& module_id) const;
+
     // Invoke the adapter for `module_id`.
     // Returns an empty vector (with a logged warning) if no adapter is registered.
     std::vector<hal::TestResult> invoke(const std::string& module_id,

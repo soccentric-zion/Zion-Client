@@ -207,7 +207,10 @@ bool App::init() {
         return shared_registry->invoke(module_id, mode, cfg);
     };
     orchestrator_ = std::make_unique<RunOrchestrator>(
-        *spool_, *stream_, std::move(hal_fn));
+        *spool_, *stream_, std::move(hal_fn),
+        [shared_registry](const std::string& module_id) {
+            return shared_registry->refusal(module_id);
+        });
 
     // 4b. HalService gRPC server — shares the same adapter registry (invariant 0.2).
     //     Runs on hal_service_port; no DB writes on this path (invariant 0.3).

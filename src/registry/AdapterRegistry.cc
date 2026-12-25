@@ -19,6 +19,14 @@ bool AdapterRegistry::has_adapter(const std::string& module_id) const {
     return adapters_.count(module_id) > 0;
 }
 
+std::string AdapterRegistry::refusal(const std::string& module_id) const {
+    const auto it = adapters_.find(module_id);
+    if (it == adapters_.end()) return "unknown module: " + module_id;
+    if (!it->second->available())
+        return "module " + module_id + " cannot be tested yet: there is no test code for it";
+    return {};
+}
+
 std::vector<hal::TestResult> AdapterRegistry::invoke(
     const std::string& module_id,
     int mode,

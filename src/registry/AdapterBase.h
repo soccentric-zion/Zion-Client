@@ -34,6 +34,9 @@ public:
     // Canonical module identifier (must match modules.yaml).
     virtual std::string module_id() const = 0;
 
+    // False when there is no test code for the module.
+    virtual bool available() const { return true; }
+
     // Run the module in the given mode with the serialized config bytes.
     // Returns one or more TestResult objects — one per test (or one aggregate).
     // Implementations MUST NOT set sequence or timestamp (runner stamps those).
