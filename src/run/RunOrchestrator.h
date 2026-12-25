@@ -55,6 +55,7 @@ struct RunContext {
     std::vector<uint8_t>     config_blob;      // serialised Any
     std::atomic<bool>        paused{false};
     std::atomic<bool>        stop{false};
+    std::atomic<bool>        cancelled{false}; // stopped by the server
     int64_t                  batch_seq   = 0;
     std::string              type_url;         // result type URL
     uint64_t                 next_sequence = 0; // monotonic per-run counter (stamped by runner)

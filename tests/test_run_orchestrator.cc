@@ -513,4 +513,53 @@ TEST(AdapterRegistry, OneTestAtATimePerModule) {
     EXPECT_EQ(most_at_once("a", "b"), 2);  // different hardware still runs together
 }
 
+// ─── Cancel ──────────────────────────────────────────────────────────────────
+
+int state_of(const Spool& spool, const std::string& run_id) {
+    for (const auto& rs : spool.all_run_states())
+        if (rs.run_id == run_id) return rs.state;
+    return -1;
+}
+
+// A test that is still in the HAL when the cancel arrives.
+static std::vector<hal::TestResult> hal_stub_slow(
+    const std::string& module_id, int mode, const std::vector<uint8_t>& cfg)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    return hal_stub_pass(module_id, mode, cfg);
+}
+
+TEST(RunOrchestrator, CancelledRunStaysCancelled) {
+    for (int mode : {1 /* SINGLE_SHOT */, 2 /* LONG_TERM */}) {
+        auto spool = make_mem_spool();
+        auto stream = make_stub_stream();
+        RunOrchestrator orch(*spool, stream, hal_stub_slow);
+
+        orch.on_configure(make_configure("run_cancel", "cpu", mode));
+        orch.on_start("run_cancel");
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        orch.on_stop("run_cancel");
+        orch.stop_all();  // has to wait for the thread that was cancelled
+
+        EXPECT_EQ(state_of(*spool, "run_cancel"), RunState::CANCELLED) << "mode " << mode;
+        const auto batches = batches_of(*spool, "run_cancel");
+        ASSERT_FALSE(batches.empty()) << "mode " << mode;
+        EXPECT_TRUE(batches.back().terminal());
+        EXPECT_EQ(batches.back().state(), RunState::CANCELLED);
+    }
+}
+
+TEST(RunOrchestrator, CancelBeforeStartDropsTheRun) {
+    auto spool = make_mem_spool();
+    auto stream = make_stub_stream();
+    RunOrchestrator orch(*spool, stream, hal_stub_pass);
+
+    orch.on_configure(make_configure("run_never", "cpu", 1));
+    orch.on_stop("run_never");
+    orch.on_start("run_never");
+    orch.stop_all();
+
+    EXPECT_TRUE(batches_of(*spool, "run_never").empty());
+}
+
 } // namespace

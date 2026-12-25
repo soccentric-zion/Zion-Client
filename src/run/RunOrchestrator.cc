@@ -51,6 +51,10 @@ void RunOrchestrator::on_configure(const ConfigureRun& msg) {
 
 void RunOrchestrator::on_start(const std::string& run_id) {
     std::lock_guard<std::mutex> lk(mtx_);
+    if (runs_.count(run_id)) {
+        spdlog::warn("orchestrator: StartRun for run_id={} which was already started", run_id);
+        return;
+    }
     auto it = pending_configs_.find(run_id);
     if (it == pending_configs_.end()) {
         spdlog::warn("orchestrator: StartRun for unknown run_id={}", run_id);
@@ -107,14 +111,16 @@ void RunOrchestrator::on_resume(const std::string& run_id) {
 }
 
 void RunOrchestrator::on_stop(const std::string& run_id) {
-    std::unique_lock<std::mutex> lk(mtx_);
+    std::lock_guard<std::mutex> lk(mtx_);
+    pending_configs_.erase(run_id);
     if (auto it = runs_.find(run_id); it != runs_.end()) {
+        // The driver sends the final batch and records the run as cancelled.
+        // It is joined by stop_all(); waiting here would stall the stream.
+        it->second.ctx->cancelled.store(true);
         it->second.ctx->stop.store(true);
-        if (it->second.thread.joinable())
-            it->second.thread.detach(); // Will finish naturally
-        runs_.erase(it);
+    } else {
+        spool_.delete_run_state(run_id);
     }
-    spool_.delete_run_state(run_id);
 }
 
 void RunOrchestrator::on_batch_ack(const std::string& run_id, int64_t batch_seq) {
@@ -160,7 +166,9 @@ void RunOrchestrator::driver_thread(std::shared_ptr<RunContext> ctx) {
         spdlog::error("orchestrator: run_id={} driver exception: {}",
                       ctx->run_id, e.what());
     }
-    spool_.upsert_run_state(ctx->run_id, static_cast<int>(RunState::COMPLETED),
+    spool_.upsert_run_state(ctx->run_id,
+                             static_cast<int>(ctx->cancelled ? RunState::CANCELLED
+                                                             : RunState::COMPLETED),
                              ctx->batch_seq);
     spool_.forget_finished_runs();  // the ack may already be in
     spdlog::info("orchestrator: run_id={} driver finished", ctx->run_id);
@@ -188,7 +196,9 @@ void RunOrchestrator::flush_results(RunContext& ctx,
     batch.set_batch_seq(++ctx.batch_seq);
     batch.set_module_id(ctx.module_id);
     batch.set_mode(hal_bridge::execution_mode_from_int(ctx.mode));
-    batch.set_state(terminal ? RunState::COMPLETED : RunState::RUNNING);
+    batch.set_state(!terminal      ? RunState::RUNNING
+                    : ctx.cancelled ? RunState::CANCELLED
+                                    : RunState::COMPLETED);
     batch.set_terminal(terminal);
 
     for (const auto& r : results) {
