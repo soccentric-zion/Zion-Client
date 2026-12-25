@@ -436,6 +436,63 @@ TEST(App, LogsAfterARunBelongToNoRun) {
     EXPECT_EQ(run_id_of_line("after"), "_system");
 }
 
+// The image's config is replaced by every update; the board's own settings and
+// id, on the persistent partition, are not.
+TEST(Config, TheBoardsOwnFileWins) {
+    FakeServer server;
+    Board board(server);
+    const auto pst = board.dir / "pst", var = board.dir / "var";
+    std::filesystem::create_directories(pst);
+    std::ofstream(board.dir / "client.conf") << "server_address = \"192.168.1.100\"\n"
+                                             << "server_port = 50051\n";
+    const auto load = [&] {
+        return config::ClientConfig::load((board.dir / "client.conf").string(), pst, var);
+    };
+
+    auto plain = load();
+    ASSERT_TRUE(plain);
+    EXPECT_EQ(plain->server_address, "192.168.1.100");
+
+    std::ofstream(pst / "client.conf") << "server_address = \"10.0.0.7\"\n";
+    auto own = load();
+    ASSERT_TRUE(own);
+    EXPECT_EQ(own->server_address, "10.0.0.7");
+    EXPECT_EQ(own->server_port, 50051);
+
+    // The id is made next to it, and stays.
+    EXPECT_EQ(own->client_id_path, (pst / "client_id").string());
+    EXPECT_TRUE(std::filesystem::exists(pst / "client_id"));
+    EXPECT_EQ(load()->client_id, own->client_id);
+
+    // A mistake in the board's file is not passed over.
+    std::ofstream(pst / "client.conf") << "server_address = 10.0.0.7\n";
+    EXPECT_FALSE(load());
+}
+
+TEST(Config, TheBoardKeepsTheIdItHad) {
+    FakeServer server;
+    Board board(server);
+    const auto pst = board.dir / "pst", var = board.dir / "var";
+    std::filesystem::create_directories(pst);
+    std::filesystem::create_directories(var);
+    std::ofstream(var / "client_id") << "old-id\n";
+    std::ofstream(board.dir / "client.conf") << "server_address = \"h\"\n";
+
+    auto cfg = config::ClientConfig::load((board.dir / "client.conf").string(), pst, var);
+    ASSERT_TRUE(cfg);
+    EXPECT_EQ(cfg->client_id, "old-id");
+    std::string kept;
+    std::ifstream(pst / "client_id") >> kept;
+    EXPECT_EQ(kept, "old-id");
+
+    // Without the persistent directory the id stays where it was.
+    auto without = config::ClientConfig::load((board.dir / "client.conf").string(),
+                                              board.dir / "none", var);
+    ASSERT_TRUE(without);
+    EXPECT_EQ(without->client_id_path, (var / "client_id").string());
+    EXPECT_EQ(without->client_id, "old-id");
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");

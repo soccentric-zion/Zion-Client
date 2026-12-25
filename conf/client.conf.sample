@@ -1,6 +1,10 @@
 # Zion-Client sample configuration
 # Copy to /etc/zion/client.conf and edit before starting the daemon.
 # All fields shown with their default values unless marked REQUIRED.
+#
+# A board keeps its own settings in /pst/zion/client.conf, which survives
+# updates.  What is set there wins over this file, and it usually holds only
+# server_address.  The client id is kept in /pst/zion/client_id.
 
 # ---------------------------------------------------------------------------
 # gRPC server (outbound — connects to Zion-Server)

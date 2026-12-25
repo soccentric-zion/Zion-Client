@@ -19,9 +19,10 @@ struct ClientConfig {
     uint16_t    hal_service_port{50052};
 
     // Identity — loaded or generated at startup; persisted separately.
-    // client_id_path is the file where the UUID is stored; override in tests.
+    // client_id_path is the file where the UUID is stored.  Unset, it is
+    // <board_dir>/client_id, or <state_dir>/client_id without a board_dir.
     std::string client_id;
-    std::string client_id_path{"/var/lib/zion/client_id"};
+    std::string client_id_path;
 
     // Spool
     std::string spool_path{"/var/lib/zion/spool/spool.db"};
@@ -42,9 +43,13 @@ struct ClientConfig {
     std::string tls_cert;
     std::string tls_key;
 
-    // Parse /etc/zion/client.conf (TOML).
-    // Also loads or creates /var/lib/zion/client_id.
-    static Result<ClientConfig> load(const std::string& path);
+    // Parse /etc/zion/client.conf (TOML), then board_dir/client.conf if there
+    // is one: what it sets wins.  board_dir is on the persistent partition, so
+    // its settings and the client id survive an update.
+    // Also loads or creates the client id.
+    static Result<ClientConfig> load(const std::string& path,
+                                     const std::string& board_dir = "/pst/zion",
+                                     const std::string& state_dir = "/var/lib/zion");
 };
 
 } // namespace zion::client::config
