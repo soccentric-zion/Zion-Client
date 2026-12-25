@@ -10,6 +10,8 @@ StartLimitBurst=5
 Type=simple
 User=zion
 Group=zion
+# Lets journalctl show the whole system journal, which the client forwards.
+SupplementaryGroups=systemd-journal
 WorkingDirectory=/var/lib/zion
 # /run/zion, for the status socket.
 RuntimeDirectory=zion

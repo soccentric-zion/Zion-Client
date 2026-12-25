@@ -152,6 +152,15 @@ void RunOrchestrator::on_batch_ack(const std::string& run_id, int64_t batch_seq)
     spool_.forget_finished_runs();
 }
 
+std::string RunOrchestrator::active_run_id() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (auto& [id, entry] : runs_) {
+        std::lock_guard<std::mutex> state(entry.ctx->state_mtx);
+        if (!entry.ctx->done) return id;
+    }
+    return "_system";
+}
+
 void RunOrchestrator::stop_all() {
     std::unique_lock<std::mutex> lk(mtx_);
     for (auto& [id, entry] : runs_) {

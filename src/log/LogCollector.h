@@ -5,7 +5,10 @@
 #include "spool/Spool.h"
 #include "stream/StreamClient.h"
 
+#include <sys/types.h>
+
 #include <atomic>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -14,7 +17,10 @@ namespace zion::client {
 
 struct LogCollectorConfig {
     std::vector<std::string> extra_paths;  // additional files to tail
-    std::string active_run_id{"_system"};  // updated when a run starts
+    std::string journalctl_path{"journalctl"};
+    std::string cursor_path;  // remembers how far the journal was read
+    // The run that lines read now belong to; "_system" when there is none.
+    std::function<std::string()> run_id;
     size_t      batch_max_lines = 256;
     int         flush_interval_ms = 1000;
 };
@@ -30,25 +36,28 @@ public:
     void start();
     void stop();
 
-    // Update active run id for tagging new log lines.
-    void set_run_id(const std::string& run_id);
-
 private:
+    struct Line {
+        std::string text;
+        std::string source;  // "kernel", "journald", "client"
+        std::string level;
+        int64_t     time_us = 0;
+    };
+
     void collect_loop();
-    void flush_kmsg();
-    void flush_syslog();
-    void ship_batch(const std::vector<std::string>& lines,
-                    const std::string& source,
-                    const std::string& run_id);
+    // Starts `journalctl --follow`; returns the read end of its output, or -1.
+    int  open_journal(pid_t& child);
+    // Takes every whole entry off the front of `buffer`.
+    void parse(std::string& buffer);
+    void ship_pending();
 
     Spool&              spool_;
     StreamClient&       stream_;
     LogCollectorConfig  cfg_;
     std::atomic<bool>   running_{false};
     std::thread         thread_;
-    std::atomic<bool>   run_id_dirty_{false};
-    std::string         run_id_{"_system"};
-    std::mutex          run_id_mtx_;
+    std::vector<Line>   pending_;
+    std::string         cursor_;  // of the newest entry read
     int64_t             batch_seq_ = 0;
 };
 

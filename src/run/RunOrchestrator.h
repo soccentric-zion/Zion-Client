@@ -86,6 +86,9 @@ public:
     // Handle ACK from server.
     void on_batch_ack(const std::string& run_id, int64_t batch_seq);
 
+    // The id of a run that is going on; "_system" when there is none.
+    std::string active_run_id();
+
     // Stop all active runs (shutdown).
     void stop_all();
 

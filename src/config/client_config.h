@@ -31,6 +31,9 @@ struct ClientConfig {
     // Extra log paths to tail
     std::vector<std::string> log_paths;
 
+    // Run with --follow to read the journal.
+    std::string journalctl_path{"journalctl"};
+
     // Path to modules.yaml (read-only reference to HAL registry)
     std::string modules_yaml_path{ZION_MODULES_YAML};
 

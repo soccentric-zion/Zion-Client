@@ -238,7 +238,10 @@ bool App::init() {
 
     // 5. Log collector
     LogCollectorConfig lccfg;
-    lccfg.extra_paths = cfg_.log_paths;
+    lccfg.extra_paths     = cfg_.log_paths;
+    lccfg.journalctl_path = cfg_.journalctl_path;
+    lccfg.cursor_path     = cfg_.spool_path + ".journal-cursor";
+    lccfg.run_id          = [this] { return orchestrator_->active_run_id(); };
     log_collector_ = std::make_unique<LogCollector>(*spool_, *stream_, lccfg);
 
     // 6. Janitor
@@ -310,7 +313,6 @@ void App::on_server_message(const ServerMessage& msg) {
             break;
         case ServerMessage::kStartRun:
             orchestrator_->on_start(msg.start_run().run_id());
-            log_collector_->set_run_id(msg.start_run().run_id());
             break;
         case ServerMessage::kPauseRun:
             orchestrator_->on_pause(msg.pause_run().run_id());
@@ -320,7 +322,6 @@ void App::on_server_message(const ServerMessage& msg) {
             break;
         case ServerMessage::kStopRun:
             orchestrator_->on_stop(msg.stop_run().run_id());
-            log_collector_->set_run_id("_system");
             break;
         case ServerMessage::kBatchAck:
             orchestrator_->on_batch_ack(

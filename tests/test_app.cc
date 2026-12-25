@@ -37,6 +37,7 @@ struct Board {
         cfg.client_id         = "test-board";
         cfg.spool_path        = (dir / "spool.db").string();
         cfg.modules_yaml_path = "";
+        cfg.journalctl_path   = "true";  // not the journal of this machine
     }
     ~Board() { std::filesystem::remove_all(dir); }
 };
@@ -257,6 +258,139 @@ TEST(App, ReportsRunsFromBeforeARestartAsFailed) {
                                                        {"paused", FAILED},
                                                        {"configured", FAILED},
                                                        {"done", COMPLETED}}));
+}
+
+// A journalctl that records its arguments, prints `dir`/entries and, like
+// --follow, stays.  It also prints `dir`/more whenever that appears.
+std::string fake_journalctl(const std::filesystem::path& dir) {
+    const auto path = dir / "journalctl";
+    std::ofstream(path) << "#!/bin/sh\n"
+                        << "cd " << dir.string() << "\n"
+                        << "echo \"$*\" >> args\n"
+                        << "cat entries\n"
+                        << "while :; do\n"
+                        << "  if [ -f more ]; then cat more; rm more; fi\n"
+                        << "  sleep 0.1\n"
+                        << "done\n";
+    std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    return path.string();
+}
+
+// One entry of `journalctl -o export`.
+std::string entry(const std::string& cursor, const std::string& transport, int priority,
+                  const std::string& identifier, const std::string& message) {
+    std::string e = "__CURSOR=" + cursor + "\n__REALTIME_TIMESTAMP=1700000000123456\n" +
+                    "_TRANSPORT=" + transport + "\nPRIORITY=" + std::to_string(priority) +
+                    "\nSYSLOG_IDENTIFIER=" + identifier + "\n";
+    if (message.find('\n') == std::string::npos) return e + "MESSAGE=" + message + "\n\n";
+    e += "MESSAGE\n";  // a value with a newline is sent with its length
+    for (int i = 0; i < 8; ++i) e += static_cast<char>((message.size() >> (8 * i)) & 0xff);
+    return e + message + "\n\n";
+}
+
+std::vector<LogLine> log_lines(const std::vector<ClientMessage>& msgs) {
+    std::vector<LogLine> lines;
+    for (const auto& m : msgs)
+        if (m.has_log_batch())
+            for (const auto& l : m.log_batch().lines()) lines.push_back(l);
+    return lines;
+}
+
+TEST(App, ShipsTheJournal) {
+    FakeServer server;
+    Board board(server);
+    board.cfg.journalctl_path = fake_journalctl(board.dir);
+    std::ofstream(board.dir / "entries")
+        << entry("c1", "kernel", 3, "kernel", "bad thing")
+        << entry("c2", "stdout", 4, "zion-client", "two\nlines")
+        << entry("c3", "journal", 7, "sshd", "bad \xff byte");
+
+    {
+        Daemon daemon(board.cfg);
+        std::vector<LogLine> lines;
+        ASSERT_TRUE(server.wait([&](const std::vector<ClientMessage>& msgs) {
+            return (lines = log_lines(msgs)).size() >= 3;
+        }));
+        EXPECT_EQ(lines[0].run_id(), "_system");
+        EXPECT_EQ(lines[0].source(), "kernel");
+        EXPECT_EQ(lines[0].level(), "error");
+        EXPECT_EQ(lines[0].text(), "kernel: bad thing");
+        EXPECT_EQ(lines[0].timestamp().seconds(), 1700000000);
+        EXPECT_EQ(lines[0].timestamp().nanos(), 123456000);
+        EXPECT_EQ(lines[1].source(), "client");
+        EXPECT_EQ(lines[1].level(), "warn");
+        EXPECT_EQ(lines[1].text(), "zion-client: two\nlines");
+        EXPECT_EQ(lines[2].source(), "journald");
+        EXPECT_EQ(lines[2].level(), "debug");
+        EXPECT_EQ(lines[2].text(), "sshd: bad ? byte");
+    }
+
+    // A restart reads on from the last entry that was stored.
+    std::filesystem::remove(board.dir / "args");
+    Daemon daemon(board.cfg);
+    std::string args;
+    for (int i = 0; i < 50 && args.empty(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::ifstream in(board.dir / "args");
+        std::getline(in, args);
+    }
+    EXPECT_NE(args.find("--follow"), std::string::npos) << args;
+    EXPECT_NE(args.find("--after-cursor=c3"), std::string::npos) << args;
+}
+
+// Lines carry a run's id only while that run is going on.
+TEST(App, LogsAfterARunBelongToNoRun) {
+    FakeServer server;
+    Board board(server);
+    board.cfg.journalctl_path = fake_journalctl(board.dir);
+    board.cfg.modules_yaml_path = (board.dir / "modules.yaml").string();
+    std::ofstream(board.cfg.modules_yaml_path) << "modules:\n  - id: rpu\n";
+    std::ofstream(board.dir / "entries") << "";
+    Daemon daemon(board.cfg);
+    ASSERT_TRUE(server.wait(has_hello));
+
+    // Lets the journal grow by one line and returns the run id it was sent with.
+    const auto run_id_of_line = [&](const std::string& text) {
+        std::ofstream(board.dir / "new") << entry(text, "journal", 6, "test", text);
+        std::filesystem::rename(board.dir / "new", board.dir / "more");
+        std::string id = "not sent";
+        server.wait([&](const std::vector<ClientMessage>& msgs) {
+            for (const auto& l : log_lines(msgs))
+                if (l.text() == "test: " + text) {
+                    id = l.run_id();
+                    return true;
+                }
+            return false;
+        });
+        return id;
+    };
+
+    ServerMessage msg;
+    auto* configure = msg.mutable_configure_run();
+    configure->set_run_id("run");
+    configure->set_module_id("rpu");
+    configure->set_mode(hal::common::LONG_TERM);
+    server.send(msg);
+    ServerMessage start;
+    start.mutable_start_run()->set_run_id("run");
+    server.send(start);
+    ASSERT_TRUE(server.wait([](const std::vector<ClientMessage>& msgs) {
+        for (const auto& m : msgs)
+            if (m.has_result_batch()) return true;
+        return false;
+    }));
+    EXPECT_EQ(run_id_of_line("during"), "run");
+
+    ServerMessage stop;
+    stop.mutable_stop_run()->set_run_id("run");
+    server.send(stop);
+    ASSERT_TRUE(server.wait([](const std::vector<ClientMessage>& msgs) {
+        for (const auto& m : msgs)
+            if (m.has_result_batch() && m.result_batch().terminal()) return true;
+        return false;
+    }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(run_id_of_line("after"), "_system");
 }
 
 // A client whose config says nothing about modules finds the installed list.
