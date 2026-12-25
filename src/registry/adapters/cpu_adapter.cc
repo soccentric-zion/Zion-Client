@@ -6,7 +6,6 @@
 #include "cpu_lib/cpu_lib.h"  // HARDWARE-UNVERIFIED: on-target only
 
 #include <spdlog/spdlog.h>
-#include <algorithm>
 
 namespace zion::client {
 
@@ -34,17 +33,6 @@ std::vector<hal::TestResult> CpuAdapter::run(int mode,
             }
         }
     }
-
-    // EVENT_BASED mode (4): criteria = any test non-PASS.  Skip (emit nothing)
-    // when all tests pass this tick — the sparse-log semantics of event mode.
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
-    }
-
     return results;
 }
 

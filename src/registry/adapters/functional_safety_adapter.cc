@@ -4,8 +4,6 @@
 #include "registry/adapters/functional_safety_adapter.h"
 #include "functional_safety_lib/functional_safety_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 FunctionalSafetyAdapter::FunctionalSafetyAdapter() : hal_(std::make_unique<FunctionalSafetyTesting>()) {}
@@ -23,13 +21,6 @@ std::vector<hal::TestResult> FunctionalSafetyAdapter::run(int mode,
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
         }
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
     }
     return results;
 }

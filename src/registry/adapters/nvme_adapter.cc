@@ -2,8 +2,6 @@
 #include "registry/adapters/nvme_adapter.h"
 #include "nvme_lib/nvme_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 NvmeAdapter::NvmeAdapter() : hal_(std::make_unique<NvmeTesting>()) {}
@@ -21,11 +19,6 @@ std::vector<hal::TestResult> NvmeAdapter::run(int mode,
         for (auto& r : results)
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) { return r.output.status != hal::Status::PASS; });
-        if (!event) return {};
     }
     return results;
 }

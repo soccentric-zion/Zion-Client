@@ -5,6 +5,7 @@
 
 #include "hal_service/HalServiceImpl.h"
 #include "hal_bridge/ResultSerializer.h"
+#include "run/EventCondition.h"
 
 #include <google/protobuf/any.pb.h>
 #include <spdlog/spdlog.h>
@@ -243,8 +244,8 @@ HalServiceImpl::find_session(const std::string& module_id,
             continue;
         }
 
-        // mode=4: adapter returns empty when the event condition is NOT met.
-        auto results = adapter_reg_->invoke(req->module_id(), 4 /*EVENT_BASED*/, {});
+        // No condition: report a poll in which a test did not pass.
+        auto results = fired({}, adapter_reg_->invoke(req->module_id(), 4 /*EVENT_BASED*/, {}));
         for (const auto& r : results) {
             if (!writer->Write(make_envelope(req->module_id(), hal::common::EVENT_BASED, r))) {
                 release_session(req->module_id());

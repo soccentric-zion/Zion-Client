@@ -4,8 +4,6 @@
 #include "registry/adapters/watchdog_and_reset_adapter.h"
 #include "watchdog_and_reset_lib/watchdog_and_reset_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 WatchdogAndResetAdapter::WatchdogAndResetAdapter() : hal_(std::make_unique<WatchdogAndResetTesting>()) {}
@@ -23,13 +21,6 @@ std::vector<hal::TestResult> WatchdogAndResetAdapter::run(int mode,
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
         }
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
     }
     return results;
 }

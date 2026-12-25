@@ -1,6 +1,7 @@
 #include "run/RunOrchestrator.h"
 
 #include "hal_bridge/ResultSerializer.h"
+#include "run/EventCondition.h"
 #include "client_service.pb.h"
 
 #include <spdlog/spdlog.h>
@@ -65,6 +66,13 @@ void RunOrchestrator::on_start(const std::string& run_id) {
     const auto& common = cfg.common();
     if (common.interval_ms() > 0)
         ctx->interval = std::chrono::milliseconds(common.interval_ms());
+    if (cfg.mode() == hal::common::EVENT_BASED) {
+        if (common.poll_interval_ms() > 0)
+            ctx->interval = std::chrono::milliseconds(common.poll_interval_ms());
+        else if (common.interval_ms() <= 0)
+            ctx->interval = std::chrono::milliseconds(200);
+        ctx->condition = cfg.condition();
+    }
     if (!common.run_forever() && common.duration_ms() > 0)
         ctx->duration = std::chrono::milliseconds(common.duration_ms());
 
@@ -332,18 +340,26 @@ void RunOrchestrator::run_event_based(RunContext& ctx) {
     spdlog::info("orchestrator: event-based run_id={} module={}",
                  ctx.run_id, ctx.module_id);
 
+    if (!readable(ctx.condition)) {
+        flush_synthetic(ctx, hal::Status::ERROR,
+                        "unreadable event condition: " + ctx.condition.expression(), true);
+        return;
+    }
+
     using clock = std::chrono::steady_clock;
+    const auto end = ctx.duration.count() > 0 ? clock::now() + ctx.duration
+                                              : clock::time_point::max();
     auto next_keepalive = clock::now() + std::chrono::seconds(1);
 
-    while (!ctx.stop.load()) {
+    while (!ctx.stop.load() && clock::now() < end) {
         while (ctx.paused.load() && !ctx.stop.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
         if (ctx.stop.load()) break;
 
         try {
-            // HAL returns non-empty results only when the condition fires.
-            auto results = hal_fn_(ctx.module_id, ctx.mode, ctx.config_blob);
+            auto results = fired(ctx.condition,
+                                 hal_fn_(ctx.module_id, ctx.mode, ctx.config_blob));
 
             auto now = clock::now();
             if (!results.empty()) {
@@ -361,10 +377,14 @@ void RunOrchestrator::run_event_based(RunContext& ctx) {
                             std::string("HAL exception: ") + e.what(), false);
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        wait_until(ctx, std::min(clock::now() + ctx.interval, end));
     }
 
-    flush_synthetic(ctx, hal::Status::ABORTED, "cancelled by server", true);
+    if (ctx.stop.load()) {
+        flush_synthetic(ctx, hal::Status::ABORTED, "cancelled by server", true);
+    } else {
+        flush_results(ctx, {}, true);  // the duration is over
+    }
 }
 
 } // namespace zion::client

@@ -4,8 +4,6 @@
 #include "registry/adapters/ethernet_switch_adapter.h"
 #include "ethernet_switch_lib/ethernet_switch_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 EthernetSwitchAdapter::EthernetSwitchAdapter() : hal_(std::make_unique<EthernetSwitchTesting>()) {}
@@ -23,13 +21,6 @@ std::vector<hal::TestResult> EthernetSwitchAdapter::run(int mode,
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
         }
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
     }
     return results;
 }

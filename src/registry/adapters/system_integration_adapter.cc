@@ -4,8 +4,6 @@
 #include "registry/adapters/system_integration_adapter.h"
 #include "system_integration_lib/system_integration_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 SystemIntegrationAdapter::SystemIntegrationAdapter() : hal_(std::make_unique<SystemIntegrationTesting>()) {}
@@ -23,13 +21,6 @@ std::vector<hal::TestResult> SystemIntegrationAdapter::run(int mode,
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
         }
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
     }
     return results;
 }

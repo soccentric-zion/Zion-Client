@@ -4,8 +4,6 @@
 #include "registry/adapters/sense_hat_adapter.h"
 #include "sense_hat_lib/sense_hat_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 SenseHatAdapter::SenseHatAdapter() : hal_(std::make_unique<SenseHatTesting>()) {}
@@ -23,13 +21,6 @@ std::vector<hal::TestResult> SenseHatAdapter::run(int mode,
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
         }
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
     }
     return results;
 }

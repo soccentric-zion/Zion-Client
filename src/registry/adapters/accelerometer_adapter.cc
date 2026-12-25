@@ -2,8 +2,6 @@
 #include "registry/adapters/accelerometer_adapter.h"
 #include "accelerometer_lib/accelerometer_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 AccelerometerAdapter::AccelerometerAdapter() : hal_(std::make_unique<AccelerometerTesting>()) {}
@@ -21,11 +19,6 @@ std::vector<hal::TestResult> AccelerometerAdapter::run(int mode,
         for (auto& r : results)
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) { return r.output.status != hal::Status::PASS; });
-        if (!event) return {};
     }
     return results;
 }

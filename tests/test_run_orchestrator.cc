@@ -19,6 +19,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -392,6 +393,86 @@ TEST(RunOrchestrator, LongIntervalDoesNotDelayTheStop) {
     const auto t0 = std::chrono::steady_clock::now();
     orch.stop_all();
     EXPECT_LT(std::chrono::steady_clock::now() - t0, std::chrono::seconds(1));
+}
+
+// ─── Event runs fire on the chosen condition ────────────────────────────────
+
+static std::vector<hal::TestResult> hal_stub_two(
+    const std::string& module_id, int, const std::vector<uint8_t>&)
+{
+    hal::TestResult a;
+    a.module_id = module_id;
+    a.test_id = a.name = "testA";
+    a.output.status = hal::Status::PASS;
+    a.output.metrics["temp_c"] = 85.0;
+    hal::TestResult b = a;
+    b.test_id = b.name = "testB";
+    b.output.status = hal::Status::FAIL;
+    b.output.metrics["temp_c"] = int64_t{10};
+    return {a, b};
+}
+
+// Runs one event run and returns the names of the tests it reported.
+std::set<std::string> fired(const hal::common::EventCondition& condition) {
+    auto spool = make_mem_spool();
+    auto stream = make_stub_stream();
+    RunOrchestrator orch(*spool, stream, hal_stub_two);
+
+    auto cfg = make_configure("run_ev", "cpu", 4 /* EVENT_BASED */);
+    cfg.mutable_common()->set_poll_interval_ms(50);
+    cfg.mutable_common()->set_duration_ms(300);
+    *cfg.mutable_condition() = condition;
+    orch.on_configure(cfg);
+    orch.on_start("run_ev");
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+
+    const auto batches = batches_of(*spool, "run_ev");
+    EXPECT_FALSE(batches.empty());
+    if (!batches.empty()) {
+        EXPECT_TRUE(batches.back().terminal());  // the duration ended it
+    }
+    std::set<std::string> names;
+    for (const auto& batch : batches)
+        for (const auto& sample : batch.samples()) {
+            hal::common::TestResult result;
+            if (sample.payload().UnpackTo(&result)) names.insert(result.name());
+        }
+    return names;
+}
+
+hal::common::EventCondition on_test(const std::string& name, bool pass) {
+    hal::common::EventCondition c;
+    c.set_test_name(name);
+    c.set_expected_pass(pass);
+    return c;
+}
+
+hal::common::EventCondition on_expression(const std::string& text) {
+    hal::common::EventCondition c;
+    c.set_expression(text);
+    return c;
+}
+
+using Names = std::set<std::string>;
+
+TEST(RunOrchestrator, EventFiresOnNamedTestWithExpectedResult) {
+    EXPECT_EQ(fired(on_test("testA", true)), Names{"testA"});
+    EXPECT_EQ(fired(on_test("testB", false)), Names{"testB"});
+    EXPECT_EQ(fired(on_test("testB", true)), Names{});
+}
+
+TEST(RunOrchestrator, EventFiresOnMetricExpression) {
+    EXPECT_EQ(fired(on_expression("temp_c > 80")), Names{"testA"});
+    EXPECT_EQ(fired(on_expression("temp_c<=10")), Names{"testB"});
+    EXPECT_EQ(fired(on_expression("temp_c > 90.5")), Names{});
+}
+
+TEST(RunOrchestrator, EventWithoutConditionFiresOnAnyNonPass) {
+    EXPECT_EQ(fired({}), (Names{"testA", "testB"}));
+}
+
+TEST(RunOrchestrator, UnreadableConditionIsReported) {
+    EXPECT_EQ(fired(on_expression("temp is high")), Names{"cpu"});
 }
 
 } // namespace

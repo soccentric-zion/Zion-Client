@@ -2,8 +2,6 @@
 #include "registry/adapters/bluetooth_adapter.h"
 #include "bluetooth_lib/bluetooth_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 BluetoothAdapter::BluetoothAdapter() : hal_(std::make_unique<BluetoothTesting>()) {}
@@ -21,11 +19,6 @@ std::vector<hal::TestResult> BluetoothAdapter::run(int mode,
         for (auto& r : results)
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) { return r.output.status != hal::Status::PASS; });
-        if (!event) return {};
     }
     return results;
 }

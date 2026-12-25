@@ -4,8 +4,6 @@
 #include "registry/adapters/display_interfaces_adapter.h"
 #include "display_interfaces/display_interfaces.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 DisplayInterfacesAdapter::DisplayInterfacesAdapter() : hal_(std::make_unique<DisplayInterfaces>()) {}
@@ -23,13 +21,6 @@ std::vector<hal::TestResult> DisplayInterfacesAdapter::run(int mode,
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
         }
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
     }
     return results;
 }

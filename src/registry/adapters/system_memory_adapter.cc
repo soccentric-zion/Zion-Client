@@ -4,8 +4,6 @@
 #include "registry/adapters/system_memory_adapter.h"
 #include "system_memory_lib/system_memory_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 SystemMemoryAdapter::SystemMemoryAdapter() : hal_(std::make_unique<SystemMemoryTesting>()) {}
@@ -22,11 +20,6 @@ std::vector<hal::TestResult> SystemMemoryAdapter::run(int mode,
         for (auto& r : results)
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) { return r.output.status != hal::Status::PASS; });
-        if (!event) return {};
     }
     return results;
 }

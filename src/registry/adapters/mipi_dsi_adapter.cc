@@ -2,8 +2,6 @@
 #include "registry/adapters/mipi_dsi_adapter.h"
 #include "mipi_dsi_lib/mipi_dsi_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 MipiDsiAdapter::MipiDsiAdapter() : hal_(std::make_unique<MipiDsiTesting>()) {}
@@ -21,11 +19,6 @@ std::vector<hal::TestResult> MipiDsiAdapter::run(int mode,
         for (auto& r : results)
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) { return r.output.status != hal::Status::PASS; });
-        if (!event) return {};
     }
     return results;
 }

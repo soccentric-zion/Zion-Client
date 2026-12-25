@@ -4,8 +4,6 @@
 #include "registry/adapters/camera_module3_adapter.h"
 #include "camera_module3_lib/camera_module3_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 CameraModule3Adapter::CameraModule3Adapter() : hal_(std::make_unique<CameraModule3Testing>()) {}
@@ -23,13 +21,6 @@ std::vector<hal::TestResult> CameraModule3Adapter::run(int mode,
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
         }
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
     }
     return results;
 }

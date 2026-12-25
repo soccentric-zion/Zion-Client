@@ -51,6 +51,7 @@ struct RunContext {
     int                      mode        = 0;  // acadia::stream::ExecutionMode
     std::chrono::milliseconds interval{1000};  // between two ticks
     std::chrono::milliseconds duration{0};     // 0 = until stopped
+    hal::common::EventCondition condition;     // EVENT_BASED only
     std::vector<uint8_t>     config_blob;      // serialised Any
     std::atomic<bool>        paused{false};
     std::atomic<bool>        stop{false};

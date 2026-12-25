@@ -2,8 +2,6 @@
 #include "registry/adapters/i2c_adapter.h"
 #include "i2c_lib/i2c_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 I2cAdapter::I2cAdapter() : hal_(std::make_unique<I2cTesting>()) {}
@@ -21,11 +19,6 @@ std::vector<hal::TestResult> I2cAdapter::run(int mode,
         for (auto& r : results)
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) { return r.output.status != hal::Status::PASS; });
-        if (!event) return {};
     }
     return results;
 }

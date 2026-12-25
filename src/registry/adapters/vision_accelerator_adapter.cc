@@ -4,8 +4,6 @@
 #include "registry/adapters/vision_accelerator_adapter.h"
 #include "vision_accelerator_lib/vision_accelerator_lib.h"
 
-#include <algorithm>
-
 namespace zion::client {
 
 VisionAcceleratorAdapter::VisionAcceleratorAdapter() : hal_(std::make_unique<VisionAcceleratorTesting>()) {}
@@ -23,13 +21,6 @@ std::vector<hal::TestResult> VisionAcceleratorAdapter::run(int mode,
             for (const auto& [k, v] : r.output.metrics)
                 r.output.monitoring.emplace(k, v);
         }
-    }
-    if (mode == 4 /* EVENT_BASED */) {
-        bool event = std::any_of(results.begin(), results.end(),
-            [](const hal::TestResult& r) {
-                return r.output.status != hal::Status::PASS;
-            });
-        if (!event) return {};
     }
     return results;
 }

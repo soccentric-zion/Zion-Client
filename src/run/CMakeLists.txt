@@ -1,5 +1,6 @@
 add_library(zion_run STATIC
     RunOrchestrator.cc
+    EventCondition.cc
 )
 
 target_include_directories(zion_run PRIVATE
