@@ -35,6 +35,9 @@ struct ClientConfig {
     // Run with --follow to read the journal.
     std::string journalctl_path{"journalctl"};
 
+    // Names the board; reported to the server.  Not read from client.conf.
+    std::string model_path{"/proc/device-tree/model"};
+
     // Path to modules.yaml (read-only reference to HAL registry)
     std::string modules_yaml_path{ZION_MODULES_YAML};
 

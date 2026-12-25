@@ -375,6 +375,8 @@ void App::resend(const StreamWriteFn& write) {
     hello->set_client_version(ZION_CLIENT_VERSION);
     hello->set_hal_version(ZION_HAL_VERSION);
     hello->set_os_version(config::read_os_version());
+    hello->set_hostname(config::read_hostname());
+    hello->set_model(config::read_model(cfg_.model_path));
 
     // Attach active run states from spool
     for (const auto& rs : states) {

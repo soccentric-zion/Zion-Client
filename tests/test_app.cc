@@ -78,6 +78,34 @@ TEST(App, HelloCarriesOsAndHalVersions) {
     }
 }
 
+TEST(App, HelloCarriesTheBoardsNameAndModel) {
+    FakeServer server;
+    Board board(server);
+    board.cfg.model_path = (board.dir / "model").string();
+    // As the device tree has it, with the NUL at the end.
+    std::ofstream(board.cfg.model_path) << std::string("ZynqMP KV260 revB\0", 18);
+    Daemon daemon(board.cfg);
+
+    ASSERT_TRUE(server.wait(has_hello));
+    char name[256] = {};
+    ASSERT_EQ(::gethostname(name, sizeof(name) - 1), 0);
+    const auto hello = server.received().front().hello();
+    EXPECT_STRNE(name, "");
+    EXPECT_EQ(hello.hostname(), name);
+    EXPECT_EQ(hello.model(), "ZynqMP KV260 revB");
+}
+
+// A machine without a device tree has no model to report.
+TEST(App, HelloWithoutADeviceTreeHasNoModel) {
+    FakeServer server;
+    Board board(server);
+    board.cfg.model_path = (board.dir / "none").string();
+    Daemon daemon(board.cfg);
+
+    ASSERT_TRUE(server.wait(has_hello));
+    EXPECT_EQ(server.received().front().hello().model(), "");
+}
+
 // An idle client writes nothing, so only the read side can tell that the server
 // went away.
 TEST(App, ReconnectsAsSoonAsTheServerGoesAway) {

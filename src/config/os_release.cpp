@@ -1,5 +1,7 @@
 #include "config/os_release.h"
 
+#include <unistd.h>
+
 #include <fstream>
 
 namespace zion::client::config {
@@ -19,6 +21,19 @@ std::string read_os_version(const std::string& path) {
         if (key == "VERSION_ID") version_id = value;
     }
     return version_id;
+}
+
+std::string read_model(const std::string& path) {
+    std::ifstream in(path);
+    std::string model;
+    std::getline(in, model, '\0');  // the device tree ends it with a NUL
+    while (!model.empty() && (model.back() == '\n' || model.back() == ' ')) model.pop_back();
+    return model;
+}
+
+std::string read_hostname() {
+    char name[256] = {};  // the last byte stays NUL
+    return ::gethostname(name, sizeof(name) - 1) == 0 ? name : "";
 }
 
 } // namespace zion::client::config
