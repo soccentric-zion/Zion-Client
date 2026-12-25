@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <google/protobuf/unknown_field_set.h>
+#include <sqlite3.h>
 
 #include "run/RunOrchestrator.h"
 #include "hal_bridge/ResultSerializer.h"
@@ -272,6 +273,37 @@ bool listed(const Spool& spool, const std::string& run_id) {
     for (const auto& rs : spool.all_run_states())
         if (rs.run_id == run_id) return true;
     return false;
+}
+
+// ─── Logs the server has are removed ─────────────────────────────────────────
+
+int rows_in(const std::string& db_path, const char* count_sql) {
+    sqlite3* db = nullptr;
+    sqlite3_stmt* stmt = nullptr;
+    int n = -1;
+    if (sqlite3_open(db_path.c_str(), &db) == SQLITE_OK &&
+        sqlite3_prepare_v2(db, count_sql, -1, &stmt, nullptr) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW) {
+        n = sqlite3_column_int(stmt, 0);
+    }
+    sqlite3_finalize(stmt);
+    sqlite3_close(db);
+    return n;
+}
+
+TEST(Spool, AcknowledgedLogBatchesAreRemoved) {
+    const auto path = (std::filesystem::temp_directory_path() / "test_spool_logs.db").string();
+    std::filesystem::remove(path);
+    Spool spool(path);
+    for (int i = 1; i <= 3; ++i) spool.insert_log("_system", i, Bytes{1, 2, 3});
+
+    spool.ack_log("_system", 1);
+    spool.ack_log("_system", 3);
+
+    EXPECT_EQ(rows_in(path, "SELECT COUNT(*) FROM log_batches"), 1);
+    const auto left = spool.fetch_unacked_logs();
+    ASSERT_EQ(left.size(), 1u);
+    EXPECT_EQ(left[0].batch_seq, 2);
 }
 
 // ─── Finished runs are forgotten once the server has everything ──────────────

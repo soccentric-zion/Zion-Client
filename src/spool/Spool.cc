@@ -263,7 +263,7 @@ bool Spool::insert_log(const std::string& run_id, int64_t batch_seq,
                         const Bytes& payload) {
     std::lock_guard<std::mutex> lk(mtx_);
     if (log_spool_full_locked()) {
-        // Drop oldest acked row
+        // Drop the oldest row
         exec("DELETE FROM log_batches WHERE rowid = "
              "(SELECT rowid FROM log_batches ORDER BY created_at ASC LIMIT 1)");
     }
@@ -283,8 +283,8 @@ bool Spool::insert_log(const std::string& run_id, int64_t batch_seq,
 
 void Spool::ack_log(const std::string& run_id, int64_t batch_seq) {
     std::lock_guard<std::mutex> lk(mtx_);
-    const char* sql =
-        "UPDATE log_batches SET acked=1 WHERE run_id=? AND batch_seq=?";
+    // The server has it, and nothing on the board reads it again.
+    const char* sql = "DELETE FROM log_batches WHERE run_id=? AND batch_seq=?";
     sqlite3_stmt* stmt;
     sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr);
     sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);

@@ -76,6 +76,7 @@ public:
     bool insert_log(const std::string& run_id, int64_t batch_seq,
                     const Bytes& payload);
 
+    // Remove a log batch the server has acked.
     void ack_log(const std::string& run_id, int64_t batch_seq);
 
     std::vector<LogRow> fetch_unacked_logs(size_t limit = 64,
