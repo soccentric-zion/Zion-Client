@@ -56,7 +56,9 @@ struct RunContext {
     std::atomic<bool>        paused{false};
     std::atomic<bool>        stop{false};
     std::atomic<bool>        cancelled{false}; // stopped by the server
-    int64_t                  batch_seq   = 0;
+    std::atomic<int64_t>     batch_seq{0};
+    std::mutex               state_mtx;        // orders the writes of the run state
+    bool                     done = false;     // the driver has recorded the end
     std::string              type_url;         // result type URL
     uint64_t                 next_sequence = 0; // monotonic per-run counter (stamped by runner)
 };

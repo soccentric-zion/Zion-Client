@@ -562,4 +562,32 @@ TEST(RunOrchestrator, CancelBeforeStartDropsTheRun) {
     EXPECT_TRUE(batches_of(*spool, "run_never").empty());
 }
 
+// ─── Pause and resume ───────────────────────────────────────────────────────
+
+TEST(RunOrchestrator, PausedRunIsReportedAsPausedAndResumesAtItsPace) {
+    auto spool = make_mem_spool();
+    auto stream = make_stub_stream();
+    RunOrchestrator orch(*spool, stream, hal_stub_slow);
+
+    auto cfg = make_configure("run_pause", "cpu", 2 /* LONG_TERM */);
+    cfg.mutable_common()->set_interval_ms(500);
+    orch.on_configure(cfg);
+    orch.on_start("run_pause");
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    orch.on_pause("run_pause");  // during the first tick
+    EXPECT_EQ(state_of(*spool, "run_pause"), RunState::PAUSED);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+
+    // The tick in progress finished; no other one ran.
+    EXPECT_EQ(state_of(*spool, "run_pause"), RunState::PAUSED);
+    ASSERT_EQ(batches_of(*spool, "run_pause").size(), 1u);
+    EXPECT_EQ(batches_of(*spool, "run_pause")[0].state(), RunState::PAUSED);
+
+    orch.on_resume("run_pause");
+    EXPECT_EQ(state_of(*spool, "run_pause"), RunState::RUNNING);
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    // Ticks every 500 ms again, not the missed ones back to back.
+    EXPECT_LE(batches_of(*spool, "run_pause").size(), 3u);
+}
+
 } // namespace

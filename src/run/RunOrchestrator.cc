@@ -100,14 +100,24 @@ void RunOrchestrator::on_start(const std::string& run_id) {
 
 void RunOrchestrator::on_pause(const std::string& run_id) {
     std::lock_guard<std::mutex> lk(mtx_);
-    if (auto it = runs_.find(run_id); it != runs_.end())
-        it->second.ctx->paused.store(true);
+    if (auto it = runs_.find(run_id); it != runs_.end()) {
+        RunContext& ctx = *it->second.ctx;
+        std::lock_guard<std::mutex> state(ctx.state_mtx);
+        if (ctx.done) return;
+        ctx.paused.store(true);
+        spool_.upsert_run_state(run_id, static_cast<int>(RunState::PAUSED), ctx.batch_seq);
+    }
 }
 
 void RunOrchestrator::on_resume(const std::string& run_id) {
     std::lock_guard<std::mutex> lk(mtx_);
-    if (auto it = runs_.find(run_id); it != runs_.end())
-        it->second.ctx->paused.store(false);
+    if (auto it = runs_.find(run_id); it != runs_.end()) {
+        RunContext& ctx = *it->second.ctx;
+        std::lock_guard<std::mutex> state(ctx.state_mtx);
+        if (ctx.done) return;
+        ctx.paused.store(false);
+        spool_.upsert_run_state(run_id, static_cast<int>(RunState::RUNNING), ctx.batch_seq);
+    }
 }
 
 void RunOrchestrator::on_stop(const std::string& run_id) {
@@ -166,6 +176,10 @@ void RunOrchestrator::driver_thread(std::shared_ptr<RunContext> ctx) {
         spdlog::error("orchestrator: run_id={} driver exception: {}",
                       ctx->run_id, e.what());
     }
+    {
+        std::lock_guard<std::mutex> state(ctx->state_mtx);
+        ctx->done = true;
+    }
     spool_.upsert_run_state(ctx->run_id,
                              static_cast<int>(ctx->cancelled ? RunState::CANCELLED
                                                              : RunState::COMPLETED),
@@ -196,7 +210,8 @@ void RunOrchestrator::flush_results(RunContext& ctx,
     batch.set_batch_seq(++ctx.batch_seq);
     batch.set_module_id(ctx.module_id);
     batch.set_mode(hal_bridge::execution_mode_from_int(ctx.mode));
-    batch.set_state(!terminal      ? RunState::RUNNING
+    const auto live = ctx.paused ? RunState::PAUSED : RunState::RUNNING;
+    batch.set_state(!terminal      ? live
                     : ctx.cancelled ? RunState::CANCELLED
                                     : RunState::COMPLETED);
     batch.set_terminal(terminal);
@@ -230,8 +245,13 @@ void RunOrchestrator::flush_results(RunContext& ctx,
     }
 
     spool_.insert_batch(ctx.run_id, ctx.batch_seq, bytes);
-    spool_.upsert_run_state(ctx.run_id, static_cast<int>(RunState::RUNNING),
-                             ctx.batch_seq);
+    {
+        std::lock_guard<std::mutex> state(ctx.state_mtx);
+        spool_.upsert_run_state(ctx.run_id,
+                                 static_cast<int>(ctx.paused ? RunState::PAUSED
+                                                             : RunState::RUNNING),
+                                 ctx.batch_seq);
+    }
 
     ClientMessage msg;
     *msg.mutable_result_batch() = std::move(batch);
@@ -306,7 +326,7 @@ void RunOrchestrator::run_long_term(RunContext& ctx) {
         while (ctx.paused.load() && !ctx.stop.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
-        if (ctx.stop.load()) break;
+        if (ctx.stop.load() || clock::now() >= end) break;
 
         try {
             auto results = hal_fn_(ctx.module_id, ctx.mode, ctx.config_blob);
