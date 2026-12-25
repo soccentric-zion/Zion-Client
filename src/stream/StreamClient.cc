@@ -7,10 +7,26 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <fstream>
+#include <iterator>
 
 namespace zion::client {
 
 using namespace acadia::stream;
+
+namespace {
+
+// The contents of a certificate or key file; "" for no file.
+bool read_pem(const std::string& path, std::string& pem) {
+    if (path.empty()) return true;
+    std::ifstream in(path, std::ios::binary);
+    pem.assign(std::istreambuf_iterator<char>(in), {});
+    if (!pem.empty()) return true;
+    spdlog::error("stream: cannot read TLS file {}", path);
+    return false;
+}
+
+}  // namespace
 
 StreamClient::StreamClient(StreamClientConfig cfg, ServerMessageCb on_message)
     : cfg_(std::move(cfg)), on_message_(std::move(on_message)) {}
@@ -75,13 +91,16 @@ void StreamClient::run_stream() {
         cfg_.server_address + ":" + std::to_string(cfg_.server_port);
 
     std::shared_ptr<grpc::ChannelCredentials> creds;
-    if (cfg_.tls_ca.empty()) {
+    if (cfg_.tls_ca.empty() && cfg_.tls_cert.empty() && cfg_.tls_key.empty()) {
         creds = grpc::InsecureChannelCredentials();
     } else {
+        // Read for every connection, so that new files are picked up.
         grpc::SslCredentialsOptions ssl;
-        ssl.pem_root_certs  = cfg_.tls_ca;
-        ssl.pem_cert_chain  = cfg_.tls_cert;
-        ssl.pem_private_key = cfg_.tls_key;
+        if (!read_pem(cfg_.tls_ca, ssl.pem_root_certs) ||
+            !read_pem(cfg_.tls_cert, ssl.pem_cert_chain) ||
+            !read_pem(cfg_.tls_key, ssl.pem_private_key)) {
+            return;
+        }
         creds = grpc::SslCredentials(ssl);
     }
 

@@ -44,7 +44,7 @@ using ConnectedCb = std::function<void(const StreamWriteFn&)>;
 struct StreamClientConfig {
     std::string server_address;
     uint16_t    server_port{50051};
-    std::string tls_ca;    // empty = plaintext
+    std::string tls_ca;    // PEM file paths; all empty = plaintext
     std::string tls_cert;
     std::string tls_key;
     std::chrono::seconds max_backoff{30};

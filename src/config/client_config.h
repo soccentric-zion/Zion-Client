@@ -38,7 +38,7 @@ struct ClientConfig {
     // Path to modules.yaml (read-only reference to HAL registry)
     std::string modules_yaml_path{ZION_MODULES_YAML};
 
-    // TLS (empty = plaintext; used in a later step)
+    // TLS: paths of PEM files; all empty = plaintext
     std::string tls_ca;
     std::string tls_cert;
     std::string tls_key;

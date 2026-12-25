@@ -493,6 +493,57 @@ TEST(Config, TheBoardKeepsTheIdItHad) {
     EXPECT_EQ(without->client_id, "old-id");
 }
 
+// A throwaway CA with a server and a client certificate, in `dir`.
+void make_certificates(const std::filesystem::path& dir) {
+    const std::string script =
+        "cd " + dir.string() + " && exec 2>/dev/null &&"
+        " openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=ca"
+        "   -keyout ca.key -out ca.crt &&"
+        " echo 'subjectAltName=IP:127.0.0.1' > san &&"
+        " for who in server client; do"
+        "   openssl req -newkey rsa:2048 -nodes -subj /CN=$who -keyout $who.key -out $who.csr &&"
+        "   openssl x509 -req -in $who.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 1"
+        "     -extfile san -out $who.crt || exit 1; done";
+    ASSERT_EQ(std::system(script.c_str()), 0);
+}
+
+std::string contents(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+// The config names files; the server only lets in a client with a certificate.
+TEST(App, ConnectsWithTheCertificateFiles) {
+    char dir_template[] = "/tmp/zion-tls-XXXXXX";
+    const std::filesystem::path certs = ::mkdtemp(dir_template);
+    make_certificates(certs);
+    grpc::SslServerCredentialsOptions ssl(
+        GRPC_SSL_REQUEST_AND_REQUIRE_CLIENT_CERTIFICATE_AND_VERIFY);
+    ssl.pem_root_certs = contents(certs / "ca.crt");
+    ssl.pem_key_cert_pairs.push_back(
+        {contents(certs / "server.key"), contents(certs / "server.crt")});
+    FakeServer server(grpc::SslServerCredentials(ssl));
+
+    Board board(server);
+    board.cfg.tls_ca   = (certs / "ca.crt").string();
+    board.cfg.tls_cert = (certs / "client.crt").string();
+    board.cfg.tls_key  = (certs / "client.key").string();
+    {
+        Daemon daemon(board.cfg);
+        EXPECT_TRUE(server.wait(has_hello));
+    }
+
+    // A file that cannot be read never means going on without it.
+    FakeServer plain;
+    Board other(plain);
+    other.cfg.tls_ca = (certs / "missing.crt").string();
+    {
+        Daemon daemon(other.cfg);
+        EXPECT_FALSE(plain.wait(has_hello, std::chrono::seconds(2)));
+    }
+    std::filesystem::remove_all(certs);
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");

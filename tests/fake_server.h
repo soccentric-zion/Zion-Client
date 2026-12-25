@@ -15,7 +15,11 @@
 
 class FakeServer final : public acadia::stream::ClientService::Service {
 public:
-    FakeServer() { start(); }
+    explicit FakeServer(std::shared_ptr<grpc::ServerCredentials> creds =
+                            grpc::InsecureServerCredentials())
+        : creds_(std::move(creds)) {
+        start();
+    }
     ~FakeServer() override { stop(); }
 
     int port() const { return port_; }
@@ -25,7 +29,7 @@ public:
         grpc::ServerBuilder b;
         int bound = 0;
         b.AddListeningPort("127.0.0.1:" + std::to_string(port_),
-                           grpc::InsecureServerCredentials(), &bound);
+                           creds_, &bound);
         b.RegisterService(this);
         server_ = b.BuildAndStart();
         port_ = bound;
@@ -76,6 +80,7 @@ public:
     }
 
 private:
+    std::shared_ptr<grpc::ServerCredentials> creds_;
     std::unique_ptr<grpc::Server> server_;
     int port_ = 0;
     std::mutex mtx_;
