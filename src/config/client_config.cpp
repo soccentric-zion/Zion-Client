@@ -84,6 +84,7 @@ Result<ClientConfig> ClientConfig::load(const std::string& path,
         } else if (::access(board_dir.c_str(), W_OK | X_OK) == 0) {
             cfg.client_id_path = kept;
             std::error_code ec;  // without an old id a new one is made
+            keep_private(old_path);  // the copy takes over its mode
             fs::copy_file(old_path, kept, ec);
         } else {
             cfg.client_id_path = old_path;

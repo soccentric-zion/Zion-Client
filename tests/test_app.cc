@@ -636,6 +636,37 @@ TEST(App, GoesOnWhereItWasAfterARestart) {
               "app.log: after the rotation"});
 }
 
+TEST(Config, TheBoardIdIsReadableOnlyByTheClient) {
+    namespace fs = std::filesystem;
+    FakeServer server;
+    Board board(server);
+    const auto pst = board.dir / "pst", var = board.dir / "var";
+    fs::create_directories(pst);
+    fs::create_directories(var);
+    std::ofstream(board.dir / "client.conf") << "server_address = \"h\"\n";
+    const auto load = [&] {
+        return config::ClientConfig::load((board.dir / "client.conf").string(), pst, var);
+    };
+    const auto mode = [](const fs::path& p) { return fs::status(p).permissions(); };
+    const auto owner_only = fs::perms::owner_read | fs::perms::owner_write;
+
+    ASSERT_TRUE(load());  // a new id
+    EXPECT_EQ(mode(pst / "client_id"), owner_only);
+
+    // A file an older client wrote.
+    fs::permissions(pst / "client_id", owner_only | fs::perms::group_read | fs::perms::others_read);
+    ASSERT_TRUE(load());
+    EXPECT_EQ(mode(pst / "client_id"), owner_only);
+
+    // One moved over from the state directory, and the one left behind.
+    fs::remove(pst / "client_id");
+    std::ofstream(var / "client_id") << "old-id\n";
+    fs::permissions(var / "client_id", owner_only | fs::perms::group_read | fs::perms::others_read);
+    ASSERT_TRUE(load());
+    EXPECT_EQ(mode(pst / "client_id"), owner_only);
+    EXPECT_EQ(mode(var / "client_id"), owner_only);
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");

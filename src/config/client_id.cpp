@@ -26,6 +26,14 @@ Result<std::string> generate_uuid() {
 
 } // namespace
 
+void keep_private(const std::string& path) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory)
+        spdlog::warn("cannot restrict {}: {}", path, ec.message());
+}
+
 Result<std::string> load_or_create_client_id(const std::string& path) {
     // Try to read an existing id first
     {
@@ -33,6 +41,7 @@ Result<std::string> load_or_create_client_id(const std::string& path) {
         if (in) {
             std::string id;
             if (std::getline(in, id) && !id.empty()) {
+                keep_private(path);  // older clients left it readable to all
                 spdlog::debug("loaded client_id from {}", path);
                 return Result<std::string>::ok(std::move(id));
             }
@@ -61,6 +70,7 @@ Result<std::string> load_or_create_client_id(const std::string& path) {
         if (!out) {
             return Result<std::string>::err("cannot write to " + tmp_path);
         }
+        keep_private(tmp_path);  // before the id is in it
         out << *uuid << "\n";
     }
     std::filesystem::rename(tmp_path, path, ec);
