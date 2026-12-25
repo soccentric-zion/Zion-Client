@@ -3,6 +3,7 @@
 
 #include "hal_service.grpc.pb.h"
 
+#include <google/protobuf/unknown_field_set.h>
 #include <grpcpp/grpcpp.h>
 #include <gtest/gtest.h>
 
@@ -49,6 +50,24 @@ private:
 
 using Stream = grpc::ClientReader<hal::common::ResultEnvelope>;
 
+// The `results` of the module's Result message in the payload, read without the
+// module's generated code, as field 2 of every module Result.
+std::vector<hal::common::TestResult> results_of(const hal::common::ResultEnvelope& env) {
+    EXPECT_EQ(env.payload().type_url(),
+              "type.googleapis.com/hal.modules." + env.module_id() + ".Result");
+    google::protobuf::UnknownFieldSet fields;
+    EXPECT_TRUE(fields.ParseFromString(env.payload().value()));
+    std::vector<hal::common::TestResult> results;
+    for (int i = 0; i < fields.field_count(); ++i) {
+        const auto& f = fields.field(i);
+        EXPECT_EQ(f.number(), 2);
+        hal::common::TestResult r;
+        EXPECT_TRUE(r.ParseFromString(std::string(f.length_delimited())));
+        results.push_back(r);
+    }
+    return results;
+}
+
 class HalServiceTest : public ::testing::Test {
 protected:
     HalServiceTest() {
@@ -90,9 +109,7 @@ protected:
         std::vector<std::string> names;
         hal::common::ResultEnvelope env;
         while (static_cast<int>(names.size()) < n && stream->Read(&env)) {
-            hal::common::TestResult r;
-            EXPECT_TRUE(env.payload().UnpackTo(&r));
-            names.push_back(r.name());
+            for (const auto& r : results_of(env)) names.push_back(r.name());
         }
         ctx.TryCancel();
         stream->Finish();
@@ -115,6 +132,24 @@ TEST_F(HalServiceTest, SingleShotPassesTheModuleConfig) {
     hal::common::ResultEnvelope env;
     ASSERT_TRUE(stub_->RunSingleShot(&ctx, req, &env).ok());
     EXPECT_EQ(fake_->config(), config().SerializeAsString());
+}
+
+TEST_F(HalServiceTest, SingleShotReturnsEveryResult) {
+    hal::SingleShotRequest req;
+    req.set_module_id("fake");
+    grpc::ClientContext ctx;
+    hal::common::ResultEnvelope env;
+    ASSERT_TRUE(stub_->RunSingleShot(&ctx, req, &env).ok());
+
+    const auto results = results_of(env);
+    ASSERT_EQ(results.size(), 2u);
+    EXPECT_EQ(results[0].name(), "cold");
+    EXPECT_EQ(results[0].output().status(), hal::common::TEST_STATUS_PASS);
+    EXPECT_EQ(results[1].name(), "hot");
+    EXPECT_EQ(results[1].output().status(), hal::common::TEST_STATUS_FAIL);
+    // The envelope sums them up.
+    EXPECT_EQ(env.status(), hal::common::TEST_STATUS_FAIL);
+    EXPECT_EQ(env.error_message(), "hot: did not pass");
 }
 
 TEST_F(HalServiceTest, StreamsPassTheModuleConfig) {

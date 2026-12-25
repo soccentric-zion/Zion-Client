@@ -78,11 +78,12 @@ private:
     // Validate a module_id against the registry.
     ::grpc::Status validate_module(const std::string& module_id);
 
-    // Build a ResultEnvelope from one hal::TestResult.
-    static hal::common::ResultEnvelope make_envelope(
-        const std::string&         module_id,
-        hal::common::ExecutionMode mode,
-        const hal::TestResult&     r);
+    // Build a ResultEnvelope whose payload is the module's Result message with
+    // all of `results`.  Its status sums them up.
+    hal::common::ResultEnvelope make_envelope(
+        const std::string&                  module_id,
+        hal::common::ExecutionMode          mode,
+        const std::vector<hal::TestResult>& results) const;
 
     // ── Per-session lifecycle ─────────────────────────────────────────────
     // One session per open stream; a module can have several.

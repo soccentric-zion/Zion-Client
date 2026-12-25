@@ -8,6 +8,7 @@
 #include "run/EventCondition.h"
 
 #include <google/protobuf/any.pb.h>
+#include <google/protobuf/unknown_field_set.h>
 #include <spdlog/spdlog.h>
 
 #include <chrono>
@@ -20,6 +21,22 @@ namespace {
 constexpr int kDefaultIntervalMs   = 1000;
 constexpr int kDefaultPollMs       = 200;
 constexpr int kPauseCheckMs        = 50;   // sleep granularity while paused
+
+// One status for several results: the one they share, else FAIL if any test did
+// not pass.  ERROR is left for a run in which nothing else happened, because the
+// SDK raises on it and the caller would lose the other results.
+hal::Status overall(const std::vector<hal::TestResult>& results) {
+    const auto first = results.front().output.status;
+    bool same = true;
+    bool bad = false;
+    for (const auto& r : results) {
+        const auto status = r.output.status;
+        same = same && status == first;
+        bad = bad || (status != hal::Status::PASS && status != hal::Status::SKIPPED);
+    }
+    if (same) return first;
+    return bad ? hal::Status::FAIL : hal::Status::PASS;
+}
 
 // The caller's module Config, as the adapters take it.
 std::vector<uint8_t> config_bytes(const google::protobuf::Any& config) {
@@ -51,24 +68,45 @@ HalServiceImpl::HalServiceImpl(std::shared_ptr<AdapterRegistry> adapter_reg,
     return ::grpc::Status::OK;
 }
 
-// static
 hal::common::ResultEnvelope HalServiceImpl::make_envelope(
-    const std::string&         module_id,
-    hal::common::ExecutionMode mode,
-    const hal::TestResult&     r)
+    const std::string&                  module_id,
+    hal::common::ExecutionMode          mode,
+    const std::vector<hal::TestResult>& results) const
 {
     namespace br = zion::client::hal_bridge;
 
     hal::common::ResultEnvelope env;
     env.set_module_id(module_id);
     env.set_mode(mode);
-    env.set_status(br::to_proto(r.output.status));
-    if (!r.output.error_message.empty())
-        env.set_error_message(r.output.error_message);
-    *env.mutable_timestamp() = br::to_proto(r.timestamp);
+    env.set_status(br::to_proto(overall(results)));
+    *env.mutable_timestamp() = br::to_proto(results.front().timestamp);
 
-    // Pack the detailed TestResult into the Any payload.
-    env.mutable_payload()->PackFrom(br::to_proto(r));
+    std::string errors;
+    for (const auto& r : results) {
+        if (results.size() == 1) {
+            errors = r.output.error_message;
+        } else if (r.output.status != hal::Status::PASS &&
+                   r.output.status != hal::Status::SKIPPED) {
+            if (!errors.empty()) errors += "; ";
+            errors += r.name + ": " +
+                      (r.output.error_message.empty() ? "did not pass" : r.output.error_message);
+        }
+    }
+    env.set_error_message(errors);
+
+    // A module without test code has no `results` in its Result message.
+    if (!adapter_reg_->refusal(module_id).empty()) {
+        env.mutable_payload()->PackFrom(br::to_proto(results.front()));
+        return env;
+    }
+    // Every other module's Result is `repeated TestResult results = 2`, so it
+    // is written without the module's generated code.
+    google::protobuf::UnknownFieldSet result;
+    for (const auto& r : results)
+        result.AddLengthDelimited(2, br::to_proto(r).SerializeAsString());
+    env.mutable_payload()->set_type_url("type.googleapis.com/hal.modules." + module_id +
+                                        ".Result");
+    result.SerializeToString(env.mutable_payload()->mutable_value());
     return env;
 }
 
@@ -126,7 +164,7 @@ HalServiceImpl::find_sessions(const std::string& module_id) {
         return ::grpc::Status::OK;
     }
 
-    *resp = make_envelope(req->module_id(), hal::common::SINGLE_SHOT, results[0]);
+    *resp = make_envelope(req->module_id(), hal::common::SINGLE_SHOT, results);
     return ::grpc::Status::OK;
 }
 
@@ -170,7 +208,7 @@ HalServiceImpl::find_sessions(const std::string& module_id) {
 
         auto results = adapter_reg_->invoke(req->module_id(), 2 /*LONG_TERM*/, config);
         for (const auto& r : results) {
-            if (!writer->Write(make_envelope(req->module_id(), hal::common::LONG_TERM, r))) {
+            if (!writer->Write(make_envelope(req->module_id(), hal::common::LONG_TERM, {r}))) {
                 release_session(req->module_id(), session);
                 return ::grpc::Status::OK;
             }
@@ -220,7 +258,7 @@ HalServiceImpl::find_sessions(const std::string& module_id) {
 
         auto results = adapter_reg_->invoke(req->module_id(), 3 /*MONITORING*/, config);
         for (const auto& r : results) {
-            if (!writer->Write(make_envelope(req->module_id(), hal::common::MONITORING, r))) {
+            if (!writer->Write(make_envelope(req->module_id(), hal::common::MONITORING, {r}))) {
                 release_session(req->module_id(), session);
                 return ::grpc::Status::OK;
             }
@@ -267,7 +305,7 @@ HalServiceImpl::find_sessions(const std::string& module_id) {
         auto results = fired(req->condition(),
                              adapter_reg_->invoke(req->module_id(), 4 /*EVENT_BASED*/, config));
         for (const auto& r : results) {
-            if (!writer->Write(make_envelope(req->module_id(), hal::common::EVENT_BASED, r))) {
+            if (!writer->Write(make_envelope(req->module_id(), hal::common::EVENT_BASED, {r}))) {
                 release_session(req->module_id(), session);
                 return ::grpc::Status::OK;
             }
