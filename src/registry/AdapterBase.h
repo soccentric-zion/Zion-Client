@@ -15,6 +15,7 @@
 
 #include "lib_base.h"
 
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -40,12 +41,19 @@ public:
     virtual std::vector<hal::TestResult> run(int mode,
                                               const std::vector<uint8_t>& config_bytes) = 0;
 
+    // Held by AdapterRegistry around run(): a module has one HAL object and one
+    // piece of hardware, and server runs and SDK calls share both.
+    std::mutex& busy() { return busy_; }
+
     // Adapters cannot be copied.
     AdapterBase(const AdapterBase&)            = delete;
     AdapterBase& operator=(const AdapterBase&) = delete;
 
 protected:
     AdapterBase() = default;
+
+private:
+    std::mutex busy_;
 };
 
 } // namespace zion::client

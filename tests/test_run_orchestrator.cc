@@ -475,4 +475,42 @@ TEST(RunOrchestrator, UnreadableConditionIsReported) {
     EXPECT_EQ(fired(on_expression("temp is high")), Names{"cpu"});
 }
 
+// ─── One test at a time per module ───────────────────────────────────────────
+
+// Counts how many callers are inside run() at once.
+class SlowAdapter final : public AdapterBase {
+public:
+    SlowAdapter(std::string id, std::atomic<int>& inside, std::atomic<int>& most)
+        : id_(std::move(id)), inside_(inside), most_(most) {}
+    std::string module_id() const override { return id_; }
+    std::vector<hal::TestResult> run(int, const std::vector<uint8_t>&) override {
+        const int now = ++inside_;
+        for (int seen = most_; now > seen && !most_.compare_exchange_weak(seen, now);) {}
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        --inside_;
+        return {};
+    }
+private:
+    std::string id_;
+    std::atomic<int>& inside_;
+    std::atomic<int>& most_;
+};
+
+// The most callers seen inside the two modules at the same time.
+int most_at_once(const std::string& first, const std::string& second) {
+    std::atomic<int> inside{0}, most{0};
+    AdapterRegistry adapters;
+    adapters.register_adapter(std::make_unique<SlowAdapter>("a", inside, most));
+    adapters.register_adapter(std::make_unique<SlowAdapter>("b", inside, most));
+    std::thread other([&] { adapters.invoke(first, 1, {}); });
+    adapters.invoke(second, 1, {});
+    other.join();
+    return most;
+}
+
+TEST(AdapterRegistry, OneTestAtATimePerModule) {
+    EXPECT_EQ(most_at_once("a", "a"), 1);
+    EXPECT_EQ(most_at_once("a", "b"), 2);  // different hardware still runs together
+}
+
 } // namespace

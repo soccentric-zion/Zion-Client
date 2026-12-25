@@ -40,6 +40,7 @@ std::vector<hal::TestResult> AdapterRegistry::invoke(
     }
 
     try {
+        std::lock_guard<std::mutex> one_at_a_time(it->second->busy());
         return it->second->run(mode, config_bytes);
     } catch (const std::exception& e) {
         spdlog::error("adapter_registry: adapter for module_id={} threw: {}",
