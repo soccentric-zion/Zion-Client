@@ -11,7 +11,7 @@ Type=simple
 User=zion
 Group=zion
 WorkingDirectory=/var/lib/zion
-StateDirectory=zion
+StateDirectory=zion zion/spool
 # Starts BOTH listeners:
 # - ClientService (stream path → Server, default port 50051)
 # - HalService (SDK/E2E path, default port 50052)
