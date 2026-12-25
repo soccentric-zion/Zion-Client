@@ -254,4 +254,43 @@ TEST_F(HalServiceTest, StopEndsEveryStreamOfAModule) {
     EXPECT_TRUE(third.ends());
 }
 
+TEST_F(HalServiceTest, StopDoesNotWaitForTheNextTick) {
+    hal::LongTermRequest lt;
+    lt.set_module_id("fake");
+    lt.mutable_common()->set_interval_ms(60000);
+    hal::MonitoringRequest mon;
+    mon.set_module_id("fake");
+    mon.mutable_common()->set_interval_ms(60000);
+    hal::EventBasedRequest ev;
+    ev.set_module_id("fake");
+    ev.mutable_common()->set_poll_interval_ms(60000);
+
+    OpenStream first, second, third;
+    first.reader = stub_->StartLongTerm(&first.ctx, lt);
+    second.reader = stub_->StartMonitoring(&second.ctx, mon);
+    third.reader = stub_->StartEventBased(&third.ctx, ev);
+    for (auto* s : {&first, &second, &third}) s->follow();
+
+    grpc::ClientContext ctx;
+    hal::StopRequest stop;
+    stop.set_module_id("fake");
+    hal::StopResponse resp;
+    ASSERT_TRUE(stub_->Stop(&ctx, stop, &resp).ok());
+    EXPECT_TRUE(first.ends());
+    EXPECT_TRUE(second.ends());
+    EXPECT_TRUE(third.ends());
+}
+
+// The duration ends a stream also in the middle of an interval.
+TEST_F(HalServiceTest, TheDurationIsNotStretchedToTheNextTick) {
+    hal::LongTermRequest lt;
+    lt.set_module_id("fake");
+    lt.mutable_common()->set_interval_ms(60000);
+    lt.mutable_common()->set_duration_ms(200);
+    OpenStream s;
+    s.reader = stub_->StartLongTerm(&s.ctx, lt);
+    s.follow();
+    EXPECT_TRUE(s.ends());
+}
+
 } // namespace

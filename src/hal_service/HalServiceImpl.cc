@@ -11,6 +11,7 @@
 #include <google/protobuf/unknown_field_set.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 
@@ -43,6 +44,15 @@ std::vector<uint8_t> config_bytes(const google::protobuf::Any& config) {
     std::vector<uint8_t> bytes(config.ByteSizeLong());
     config.SerializeToArray(bytes.data(), static_cast<int>(bytes.size()));
     return bytes;
+}
+// Waits for the next tick, but no longer than the stream is wanted.
+void wait_for_tick(::grpc::ServerContext* ctx, const std::atomic<bool>& stop,
+                   std::chrono::steady_clock::time_point when) {
+    using clock = std::chrono::steady_clock;
+    while (!ctx->IsCancelled() && !stop.load() && clock::now() < when) {
+        std::this_thread::sleep_until(
+            std::min(when, clock::now() + std::chrono::milliseconds(kPauseCheckMs)));
+    }
 }
 } // namespace
 
@@ -213,7 +223,9 @@ HalServiceImpl::find_sessions(const std::string& module_id) {
                 return ::grpc::Status::OK;
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(interval_ms));
+        auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(interval_ms);
+        if (!run_forever) next = std::min(next, t_start + std::chrono::milliseconds(duration_ms));
+        wait_for_tick(ctx, session->stop_requested, next);
     }
 
     release_session(req->module_id(), session);
@@ -263,7 +275,9 @@ HalServiceImpl::find_sessions(const std::string& module_id) {
                 return ::grpc::Status::OK;
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(interval_ms));
+        auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(interval_ms);
+        if (!run_forever) next = std::min(next, t_start + std::chrono::milliseconds(duration_ms));
+        wait_for_tick(ctx, session->stop_requested, next);
     }
 
     release_session(req->module_id(), session);
@@ -310,7 +324,8 @@ HalServiceImpl::find_sessions(const std::string& module_id) {
                 return ::grpc::Status::OK;
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(poll_ms));
+        wait_for_tick(ctx, session->stop_requested,
+                      std::chrono::steady_clock::now() + std::chrono::milliseconds(poll_ms));
     }
 
     release_session(req->module_id(), session);
