@@ -10,7 +10,6 @@ add_subdirectory(spool)
 add_subdirectory(stream)
 add_subdirectory(hal_bridge)
 add_subdirectory(registry)
-add_subdirectory(ota)
 add_subdirectory(log)
 add_subdirectory(janitor)
 add_subdirectory(run)
@@ -37,7 +36,6 @@ target_link_libraries(zion_app PUBLIC
     zion_hal_service
     zion_janitor
     zion_log
-    zion_ota
     zion_registry
     zion_run
     zion_spool
