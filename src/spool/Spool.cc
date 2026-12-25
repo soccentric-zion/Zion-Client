@@ -1,5 +1,7 @@
 #include "spool/Spool.h"
 
+#include "client_service.pb.h"
+
 #include <sqlite3.h>
 #include <spdlog/spdlog.h>
 
@@ -376,6 +378,14 @@ void Spool::delete_run_state(const std::string& run_id) {
     sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+}
+
+void Spool::forget_finished_runs() {
+    static_assert(acadia::stream::COMPLETED == 4 && acadia::stream::FAILED == 5 &&
+                  acadia::stream::CANCELLED == 6, "finished states in the query below");
+    std::lock_guard<std::mutex> lk(mtx_);
+    exec("DELETE FROM run_states WHERE state IN (4, 5, 6) AND NOT EXISTS "
+         "(SELECT 1 FROM batches b WHERE b.run_id = run_states.run_id AND b.acked = 0)");
 }
 
 std::vector<Spool::RunStateRow> Spool::all_run_states() const {

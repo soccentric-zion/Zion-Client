@@ -264,4 +264,42 @@ TEST(RunOrchestrator, StopDuringLongTermProducesAborted) {
     EXPECT_TRUE(found_aborted);
 }
 
+bool listed(const Spool& spool, const std::string& run_id) {
+    for (const auto& rs : spool.all_run_states())
+        if (rs.run_id == run_id) return true;
+    return false;
+}
+
+// ─── Finished runs are forgotten once the server has everything ──────────────
+
+TEST(RunOrchestrator, FinishedRunIsForgottenOnceAcked) {
+    auto spool = make_mem_spool();
+    auto stream = make_stub_stream();
+    RunOrchestrator orch(*spool, stream, hal_stub_pass);
+
+    orch.on_configure(make_configure("run_done", "cpu", 1));
+    orch.on_start("run_done");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // Finished but not acknowledged: the server still has to hear about it.
+    ASSERT_TRUE(listed(*spool, "run_done"));
+
+    for (const auto& row : spool->fetch_unacked(10))
+        orch.on_batch_ack(row.run_id, row.batch_seq);
+    EXPECT_FALSE(listed(*spool, "run_done"));
+}
+
+TEST(RunOrchestrator, RunningRunIsKeptWhenItsBatchesAreAcked) {
+    auto spool = make_mem_spool();
+    auto stream = make_stub_stream();
+    RunOrchestrator orch(*spool, stream, hal_stub_pass);
+
+    orch.on_configure(make_configure("run_live", "cpu", 2 /* LONG_TERM */));
+    orch.on_start("run_live");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    for (const auto& row : spool->fetch_unacked(10))
+        orch.on_batch_ack(row.run_id, row.batch_seq);
+    EXPECT_TRUE(listed(*spool, "run_live"));
+}
+
 } // namespace

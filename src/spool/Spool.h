@@ -99,6 +99,10 @@ public:
     void upsert_run_state(const std::string& run_id, int state, int64_t last_seq);
     void delete_run_state(const std::string& run_id);
 
+    // Delete the finished runs that have no unacked result left.  A finished
+    // run stays listed until then, so the server does not take it for lost.
+    void forget_finished_runs();
+
     struct RunStateRow {
         std::string run_id;
         int         state      = 0;

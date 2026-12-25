@@ -19,7 +19,9 @@ namespace zion::client {
 RunOrchestrator::RunOrchestrator(Spool& spool,
                                    StreamClient& stream,
                                    HalInvokeFn hal_fn)
-    : spool_(spool), stream_(stream), hal_fn_(std::move(hal_fn)) {}
+    : spool_(spool), stream_(stream), hal_fn_(std::move(hal_fn)) {
+    spool_.forget_finished_runs();  // left over from before a restart
+}
 
 RunOrchestrator::~RunOrchestrator() {
     stop_all();
@@ -103,6 +105,7 @@ void RunOrchestrator::on_stop(const std::string& run_id) {
 
 void RunOrchestrator::on_batch_ack(const std::string& run_id, int64_t batch_seq) {
     spool_.ack_batch(run_id, batch_seq);
+    spool_.forget_finished_runs();
 }
 
 void RunOrchestrator::stop_all() {
@@ -136,6 +139,7 @@ void RunOrchestrator::driver_thread(std::shared_ptr<RunContext> ctx) {
     }
     spool_.upsert_run_state(ctx->run_id, static_cast<int>(RunState::COMPLETED),
                              ctx->batch_seq);
+    spool_.forget_finished_runs();  // the ack may already be in
     spdlog::info("orchestrator: run_id={} driver finished", ctx->run_id);
 }
 
