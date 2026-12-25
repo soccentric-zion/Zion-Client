@@ -85,7 +85,14 @@ void StreamClient::run_stream() {
         creds = grpc::SslCredentials(ssl);
     }
 
-    auto channel = grpc::CreateChannel(target, creds);
+    // With keepalive on, gRPC also has TCP drop a connection whose data is not
+    // acknowledged within the timeout.  That, with the state reports, is what
+    // finds a silent loss.  The pings themselves are 5 minutes apart: a server
+    // with gRPC's default policy closes a stream that pings more often.
+    grpc::ChannelArguments args;
+    args.SetInt(GRPC_ARG_KEEPALIVE_TIME_MS, 5 * 60 * 1000);
+    args.SetInt(GRPC_ARG_KEEPALIVE_TIMEOUT_MS, 10 * 1000);
+    auto channel = grpc::CreateCustomChannel(target, creds, args);
     auto stub    = ClientService::NewStub(channel);
 
     // A call can be started on a channel that reaches nobody, so wait for the

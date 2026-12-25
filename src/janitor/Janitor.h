@@ -16,7 +16,9 @@ namespace zion::client {
 
 struct JanitorConfig {
     std::chrono::hours  retention{24};
-    std::chrono::seconds sweep_interval{300};
+    // Also how often the state report goes out.  A cable that was pulled only
+    // shows when something is written, so this bounds how long that takes.
+    std::chrono::seconds sweep_interval{10};
     std::string         board_id;
 };
 

@@ -136,6 +136,21 @@ TEST(App, ResendsEverythingUnsentOnEveryConnect) {
     EXPECT_TRUE(server.received().front().has_hello());
 }
 
+// A lost network only shows when something is written, so an idle client writes
+// often.
+TEST(App, AnIdleClientKeepsWriting) {
+    FakeServer server;
+    Board board(server);
+    Daemon daemon(board.cfg);
+    EXPECT_TRUE(server.wait(
+        [](const std::vector<ClientMessage>& msgs) {
+            int reports = 0;
+            for (const auto& m : msgs) reports += m.has_state_report();
+            return reports >= 2;
+        },
+        std::chrono::seconds(25)));
+}
+
 TEST(App, RefusesModulesItCannotRun) {
     FakeServer server;
     Board board(server);
