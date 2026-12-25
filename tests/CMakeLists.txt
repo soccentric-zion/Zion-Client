@@ -97,3 +97,13 @@ target_link_libraries(test_app PRIVATE
 )
 
 add_test(NAME app_tests COMMAND test_app)
+
+# The test reads the module list from an installed tree.
+set(ZION_STAGE ${CMAKE_BINARY_DIR}/stage)
+add_test(NAME install_tests
+    COMMAND ${CMAKE_COMMAND} -E env DESTDIR=${ZION_STAGE}
+            ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR})
+set_tests_properties(install_tests PROPERTIES FIXTURES_SETUP installed)
+set_tests_properties(app_tests PROPERTIES
+    FIXTURES_REQUIRED installed
+    ENVIRONMENT ZION_STAGE=${ZION_STAGE})

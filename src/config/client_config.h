@@ -32,7 +32,7 @@ struct ClientConfig {
     std::vector<std::string> log_paths;
 
     // Path to modules.yaml (read-only reference to HAL registry)
-    std::string modules_yaml_path{"/etc/zion/modules.yaml"};
+    std::string modules_yaml_path{ZION_MODULES_YAML};
 
     // TLS (empty = plaintext; used in a later step)
     std::string tls_ca;

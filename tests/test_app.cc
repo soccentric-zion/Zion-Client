@@ -7,7 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include <thread>
 #include <unistd.h>
@@ -130,6 +132,25 @@ TEST(App, ResendsEverythingUnsentOnEveryConnect) {
     server.start();
     ASSERT_TRUE(server.wait(all_of_it));
     EXPECT_TRUE(server.received().front().has_hello());
+}
+
+// A client whose config says nothing about modules finds the installed list.
+TEST(App, FreshClientListsTheInstalledModules) {
+    const char* stage = std::getenv("ZION_STAGE");
+    ASSERT_NE(stage, nullptr) << "run through ctest";
+
+    FakeServer server;
+    Board board(server);
+    const auto conf = board.dir / "client.conf";
+    std::ofstream(conf) << "server_address = \"127.0.0.1\"\n"
+                        << "client_id_path = \"" << (board.dir / "id").string() << "\"\n";
+    auto cfg = config::ClientConfig::load(conf.string());
+    ASSERT_TRUE(cfg);
+
+    ModuleRegistry modules;
+    ASSERT_NO_THROW(modules.load(stage + cfg->modules_yaml_path));
+    EXPECT_GE(modules.all().size(), 53u);
+    EXPECT_TRUE(modules.known("gpio"));
 }
 
 } // namespace

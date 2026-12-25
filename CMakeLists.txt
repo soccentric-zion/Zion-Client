@@ -176,6 +176,10 @@ install(FILES conf/client.conf.sample
   RENAME client.conf
   OPTIONAL
 )
+# The HAL's module list; the client looks for it here by default.
+install(FILES ${CMAKE_SOURCE_DIR}/../Zion-HAL/protos/registry/modules.yaml
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/zion
+)
 install(FILES systemd/zion-client.service
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/system
   OPTIONAL
