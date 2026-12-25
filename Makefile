@@ -25,7 +25,7 @@ DOCKER_CROSS_BUILD_DIR := $(DOCKER_SRC_DIR)/build/cross
 
 # Test names defined by the client tests/CMakeLists.txt. The HAL subproject
 # also registers its own tests, so filter to the client set.
-CLIENT_TEST_REGEX := serializer_tests|runner_tests|shutdown_tests|app_tests|install_tests
+CLIENT_TEST_REGEX := serializer_tests|runner_tests|shutdown_tests|app_tests|hal_service_tests|install_tests
 
 # Host architecture as shown by file(1) (e.g. x86-64, aarch64)
 HOST_ARCH := $(shell uname -m | sed 's/x86_64/x86-64/')

@@ -107,3 +107,24 @@ set_tests_properties(install_tests PROPERTIES FIXTURES_SETUP installed)
 set_tests_properties(app_tests PROPERTIES
     FIXTURES_REQUIRED installed
     ENVIRONMENT ZION_STAGE=${ZION_STAGE})
+
+# ---------------------------------------------------------------------------
+# test_hal_service — the SDK's service over a real gRPC channel
+# ---------------------------------------------------------------------------
+
+add_executable(test_hal_service
+    test_hal_service.cc
+)
+
+target_include_directories(test_hal_service PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/../Zion-HAL/src
+)
+
+target_link_libraries(test_hal_service PRIVATE
+    zion_hal_service
+    zion_protos
+    GTest::gtest_main
+)
+
+add_test(NAME hal_service_tests COMMAND test_hal_service)

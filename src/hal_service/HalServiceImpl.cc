@@ -20,6 +20,13 @@ namespace {
 constexpr int kDefaultIntervalMs   = 1000;
 constexpr int kDefaultPollMs       = 200;
 constexpr int kPauseCheckMs        = 50;   // sleep granularity while paused
+
+// The caller's module Config, as the adapters take it.
+std::vector<uint8_t> config_bytes(const google::protobuf::Any& config) {
+    std::vector<uint8_t> bytes(config.ByteSizeLong());
+    config.SerializeToArray(bytes.data(), static_cast<int>(bytes.size()));
+    return bytes;
+}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -69,23 +76,29 @@ std::shared_ptr<HalServiceImpl::Session>
 HalServiceImpl::acquire_session(const std::string& module_id) {
     auto s = std::make_shared<Session>();
     std::lock_guard<std::mutex> lk(sessions_mu_);
-    sessions_[module_id] = s;
+    sessions_.emplace(module_id, s);
     return s;
 }
 
-void HalServiceImpl::release_session(const std::string& module_id) {
+void HalServiceImpl::release_session(const std::string& module_id,
+                                     const std::shared_ptr<Session>& session) {
     std::lock_guard<std::mutex> lk(sessions_mu_);
-    sessions_.erase(module_id);
+    const auto range = sessions_.equal_range(module_id);
+    for (auto it = range.first; it != range.second; ++it) {
+        if (it->second == session) {
+            sessions_.erase(it);
+            return;
+        }
+    }
 }
 
-std::shared_ptr<HalServiceImpl::Session>
-HalServiceImpl::find_session(const std::string& module_id,
-                              const std::string& /*session_id*/) {
-    // session_id is unused in v1; we track one session per module.
+std::vector<std::shared_ptr<HalServiceImpl::Session>>
+HalServiceImpl::find_sessions(const std::string& module_id) {
     std::lock_guard<std::mutex> lk(sessions_mu_);
-    auto it = sessions_.find(module_id);
-    if (it == sessions_.end()) return nullptr;
-    return it->second;
+    std::vector<std::shared_ptr<Session>> found;
+    const auto range = sessions_.equal_range(module_id);
+    for (auto it = range.first; it != range.second; ++it) found.push_back(it->second);
+    return found;
 }
 
 // ---------------------------------------------------------------------------
@@ -104,7 +117,7 @@ HalServiceImpl::find_session(const std::string& module_id,
 
     auto results = adapter_reg_->invoke(req->module_id(),
                                          1 /*SINGLE_SHOT*/,
-                                         {});
+                                         config_bytes(req->module_config()));
     if (results.empty()) {
         resp->set_module_id(req->module_id());
         resp->set_mode(hal::common::SINGLE_SHOT);
@@ -138,6 +151,7 @@ HalServiceImpl::find_session(const std::string& module_id,
     spdlog::info("hal_service: StartLongTerm module_id={} interval={}ms forever={}",
                  req->module_id(), interval_ms, run_forever);
 
+    const auto config = config_bytes(req->module_config());
     auto session   = acquire_session(req->module_id());
     auto t_start   = std::chrono::steady_clock::now();
 
@@ -154,17 +168,17 @@ HalServiceImpl::find_session(const std::string& module_id,
             continue;
         }
 
-        auto results = adapter_reg_->invoke(req->module_id(), 2 /*LONG_TERM*/, {});
+        auto results = adapter_reg_->invoke(req->module_id(), 2 /*LONG_TERM*/, config);
         for (const auto& r : results) {
             if (!writer->Write(make_envelope(req->module_id(), hal::common::LONG_TERM, r))) {
-                release_session(req->module_id());
+                release_session(req->module_id(), session);
                 return ::grpc::Status::OK;
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(interval_ms));
     }
 
-    release_session(req->module_id());
+    release_session(req->module_id(), session);
     return ::grpc::Status::OK;
 }
 
@@ -189,6 +203,7 @@ HalServiceImpl::find_session(const std::string& module_id,
     spdlog::info("hal_service: StartMonitoring module_id={} interval={}ms forever={}",
                  req->module_id(), interval_ms, run_forever);
 
+    const auto config = config_bytes(req->module_config());
     auto session   = acquire_session(req->module_id());
     auto t_start   = std::chrono::steady_clock::now();
 
@@ -203,17 +218,17 @@ HalServiceImpl::find_session(const std::string& module_id,
             continue;
         }
 
-        auto results = adapter_reg_->invoke(req->module_id(), 3 /*MONITORING*/, {});
+        auto results = adapter_reg_->invoke(req->module_id(), 3 /*MONITORING*/, config);
         for (const auto& r : results) {
             if (!writer->Write(make_envelope(req->module_id(), hal::common::MONITORING, r))) {
-                release_session(req->module_id());
+                release_session(req->module_id(), session);
                 return ::grpc::Status::OK;
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(interval_ms));
     }
 
-    release_session(req->module_id());
+    release_session(req->module_id(), session);
     return ::grpc::Status::OK;
 }
 
@@ -236,6 +251,11 @@ HalServiceImpl::find_session(const std::string& module_id,
     spdlog::info("hal_service: StartEventBased module_id={} poll={}ms",
                  req->module_id(), poll_ms);
 
+    if (!readable(req->condition()))
+        return {::grpc::StatusCode::INVALID_ARGUMENT,
+                "unreadable event condition: " + req->condition().expression()};
+
+    const auto config = config_bytes(req->module_config());
     auto session = acquire_session(req->module_id());
 
     while (!ctx->IsCancelled() && !session->stop_requested.load()) {
@@ -244,18 +264,18 @@ HalServiceImpl::find_session(const std::string& module_id,
             continue;
         }
 
-        // No condition: report a poll in which a test did not pass.
-        auto results = fired({}, adapter_reg_->invoke(req->module_id(), 4 /*EVENT_BASED*/, {}));
+        auto results = fired(req->condition(),
+                             adapter_reg_->invoke(req->module_id(), 4 /*EVENT_BASED*/, config));
         for (const auto& r : results) {
             if (!writer->Write(make_envelope(req->module_id(), hal::common::EVENT_BASED, r))) {
-                release_session(req->module_id());
+                release_session(req->module_id(), session);
                 return ::grpc::Status::OK;
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(poll_ms));
     }
 
-    release_session(req->module_id());
+    release_session(req->module_id(), session);
     return ::grpc::Status::OK;
 }
 
@@ -270,9 +290,9 @@ HalServiceImpl::find_session(const std::string& module_id,
 {
     spdlog::info("hal_service: Stop module_id={} session_id={}",
                  req->module_id(), req->session_id());
-    auto s = find_session(req->module_id(), req->session_id());
-    if (s) {
-        s->stop_requested.store(true);
+    const auto sessions = find_sessions(req->module_id());
+    if (!sessions.empty()) {
+        for (const auto& s : sessions) s->stop_requested.store(true);
         resp->set_accepted(true);
     } else {
         resp->set_accepted(false);
@@ -287,9 +307,9 @@ HalServiceImpl::find_session(const std::string& module_id,
     hal::PauseResponse*       resp)
 {
     spdlog::info("hal_service: Pause module_id={}", req->module_id());
-    auto s = find_session(req->module_id(), req->session_id());
-    if (s) {
-        s->paused.store(true);
+    const auto sessions = find_sessions(req->module_id());
+    if (!sessions.empty()) {
+        for (const auto& s : sessions) s->paused.store(true);
         resp->set_accepted(true);
     } else {
         resp->set_accepted(false);
@@ -304,9 +324,9 @@ HalServiceImpl::find_session(const std::string& module_id,
     hal::ResumeResponse*       resp)
 {
     spdlog::info("hal_service: Resume module_id={}", req->module_id());
-    auto s = find_session(req->module_id(), req->session_id());
-    if (s) {
-        s->paused.store(false);
+    const auto sessions = find_sessions(req->module_id());
+    if (!sessions.empty()) {
+        for (const auto& s : sessions) s->paused.store(false);
         resp->set_accepted(true);
     } else {
         resp->set_accepted(false);

@@ -21,6 +21,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace zion::client::hal_service {
 
@@ -84,27 +85,26 @@ private:
         const hal::TestResult&     r);
 
     // ── Per-session lifecycle ─────────────────────────────────────────────
-    // One active session per module_id (enforced by acquire/release).
+    // One session per open stream; a module can have several.
     struct Session {
         std::atomic<bool> stop_requested{false};
         std::atomic<bool> paused{false};
     };
 
-    // Returns a new Session registered for module_id.  If a session already
-    // exists it is stomped — the caller wins (client restart scenario).
+    // Returns a new Session registered for module_id.
     std::shared_ptr<Session> acquire_session(const std::string& module_id);
-    void                     release_session(const std::string& module_id);
+    void                     release_session(const std::string& module_id,
+                                             const std::shared_ptr<Session>& session);
 
-    // Look up session_id → module_id mapping, then return the Session.
-    // If session_id is empty, returns all sessions for module_id.
-    std::shared_ptr<Session> find_session(const std::string& module_id,
-                                          const std::string& session_id);
+    // Every session of module_id.  No RPC hands out a session_id, so Stop,
+    // Pause and Resume act on all of them.
+    std::vector<std::shared_ptr<Session>> find_sessions(const std::string& module_id);
 
     std::shared_ptr<AdapterRegistry> adapter_reg_;
     const ModuleRegistry&            module_reg_;
 
     std::mutex                                            sessions_mu_;
-    std::unordered_map<std::string, std::shared_ptr<Session>> sessions_; // key = module_id
+    std::unordered_multimap<std::string, std::shared_ptr<Session>> sessions_; // key = module_id
 };
 
 } // namespace zion::client::hal_service
