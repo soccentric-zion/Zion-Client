@@ -241,6 +241,7 @@ bool App::init() {
     lccfg.extra_paths     = cfg_.log_paths;
     lccfg.journalctl_path = cfg_.journalctl_path;
     lccfg.cursor_path     = cfg_.spool_path + ".journal-cursor";
+    lccfg.offsets_path    = cfg_.spool_path + ".file-offsets";
     lccfg.run_id          = [this] { return orchestrator_->active_run_id(); };
     log_collector_ = std::make_unique<LogCollector>(*spool_, *stream_, lccfg);
 

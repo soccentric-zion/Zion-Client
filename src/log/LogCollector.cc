@@ -103,6 +103,8 @@ void LogCollector::collect_loop() {
     bool got_output  = false;
     std::string buffer;
 
+    open_files();
+
     while (running_.load()) {
         if (fd < 0 && clock::now() >= next_open) {
             used_cursor = !cursor_.empty();
@@ -134,8 +136,12 @@ void LogCollector::collect_loop() {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
 
+        for (auto& file : files_)
+            file->read([&](const std::string& text) { add_file_line(file->path(), text); });
+
         if (clock::now() >= next_flush || pending_.size() >= cfg_.batch_max_lines) {
             ship_pending();
+            if (pending_.empty()) save_positions();  // a new file, with no line yet
             next_flush = clock::now() + interval;
         }
     }
@@ -145,6 +151,50 @@ void LogCollector::collect_loop() {
         ::close(fd);
         ::kill(child, SIGKILL);  // it only reads
         ::waitpid(child, nullptr, 0);
+    }
+}
+
+// "inode offset path" per line.
+void LogCollector::open_files() {
+    std::map<std::string, FilePosition> saved;
+    std::ifstream in(cfg_.offsets_path);
+    FilePosition at;
+    for (std::string path; in >> at.inode >> at.offset && std::getline(in >> std::ws, path);)
+        saved[path] = at;
+    for (const auto& path : cfg_.extra_paths)
+        files_.push_back(std::make_unique<FileTail>(path, saved[path]));
+    save_positions();  // lines written from now on are new, also after a restart
+}
+
+void LogCollector::add_file_line(const std::string& file, const std::string& text) {
+    using namespace std::chrono;
+    Line line;
+    line.text    = utf8(file.substr(file.find_last_of('/') + 1) + ": " + text);
+    line.source  = "file";
+    line.level   = "info";
+    line.time_us = duration_cast<microseconds>(system_clock::now().time_since_epoch()).count();
+    pending_.push_back(std::move(line));
+    if (pending_.size() >= cfg_.batch_max_lines) ship_pending();
+}
+
+void LogCollector::save_positions() {
+    const auto replace = [](const std::string& path, const std::string& content) {
+        const std::string tmp = path + ".tmp";
+        std::ofstream(tmp, std::ios::trunc) << content;
+        std::rename(tmp.c_str(), path.c_str());
+    };
+    if (!cursor_.empty() && !cfg_.cursor_path.empty()) replace(cfg_.cursor_path, cursor_ + '\n');
+
+    std::string offsets;
+    for (const auto& file : files_) {
+        const FilePosition at = file->position();
+        if (at.inode != 0)
+            offsets += std::to_string(at.inode) + ' ' + std::to_string(at.offset) + ' ' +
+                       file->path() + '\n';
+    }
+    if (offsets != saved_offsets_ && !cfg_.offsets_path.empty()) {
+        replace(cfg_.offsets_path, offsets);
+        saved_offsets_ = offsets;
     }
 }
 
@@ -254,12 +304,8 @@ void LogCollector::ship_pending() {
     Bytes bytes(batch.ByteSizeLong());
     batch.SerializeToArray(bytes.data(), static_cast<int>(bytes.size()));
     const bool stored = spool_.insert_log(run_id, seq, bytes);
-    // Only now may a restart skip these entries.
-    if (stored && !cfg_.cursor_path.empty()) {
-        const std::string tmp = cfg_.cursor_path + ".tmp";
-        std::ofstream(tmp, std::ios::trunc) << cursor_ << '\n';
-        std::rename(tmp.c_str(), cfg_.cursor_path.c_str());
-    }
+    // Only now may a restart skip these lines.
+    if (stored) save_positions();
 
     // Ship live
     ClientMessage msg;

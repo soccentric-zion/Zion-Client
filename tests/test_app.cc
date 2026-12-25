@@ -544,6 +544,98 @@ TEST(App, ConnectsWithTheCertificateFiles) {
     std::filesystem::remove_all(certs);
 }
 
+// The lines of the configured files as the server got them.  A batch that is
+// sent again after a restart counts once.
+std::multiset<std::string> file_lines(const std::vector<ClientMessage>& msgs) {
+    std::map<int64_t, const LogBatch*> batches;
+    for (const auto& m : msgs)
+        if (m.has_log_batch()) batches[m.log_batch().batch_seq()] = &m.log_batch();
+    std::multiset<std::string> lines;
+    for (const auto& [seq, batch] : batches)
+        for (const auto& l : batch->lines())
+            if (l.source() == "file") lines.insert(l.text());
+    return lines;
+}
+
+// Exactly `expected`, also a little later.
+void expect_file_lines(FakeServer& server, const std::multiset<std::string>& expected) {
+    server.wait([&](const std::vector<ClientMessage>& msgs) {
+        return file_lines(msgs).size() >= expected.size();
+    }, std::chrono::seconds(5));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+    EXPECT_EQ(file_lines(server.received()), expected);
+}
+
+void append(const std::filesystem::path& path, const std::string& text) {
+    std::ofstream(path, std::ios::app) << text;
+}
+
+TEST(App, ReadsNewLinesOfTheConfiguredFiles) {
+    FakeServer server;
+    Board board(server);
+    const auto log = board.dir / "app.log", later = board.dir / "later.log";
+    append(log, "from before the client\n");
+    board.cfg.log_paths = {log.string(), later.string()};
+    Daemon daemon(board.cfg);
+    ASSERT_TRUE(server.wait(has_hello));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+    append(log, "one\nhalf");
+    append(later, "a new file is read from its start\n");
+    expect_file_lines(server, {"app.log: one", "later.log: a new file is read from its start"});
+    append(log, " done\n");
+    expect_file_lines(server, {"app.log: one", "later.log: a new file is read from its start",
+                               "app.log: half done"});
+}
+
+TEST(App, FollowsARotatedFile) {
+    FakeServer server;
+    Board board(server);
+    const auto log = board.dir / "app.log";
+    append(log, "");
+    board.cfg.log_paths = {log.string()};
+    Daemon daemon(board.cfg);
+    ASSERT_TRUE(server.wait(has_hello));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+    append(log, "one\n");
+    expect_file_lines(server, {"app.log: one"});
+    // Renamed and started anew; the writer still adds to the old one first.
+    std::filesystem::rename(log, board.dir / "app.log.1");
+    append(log, "");
+    append(board.dir / "app.log.1", "two\n");
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    append(log, "three\n");
+    expect_file_lines(server, {"app.log: one", "app.log: two", "app.log: three"});
+    // Emptied in place.
+    std::ofstream(log, std::ios::trunc) << "4\n";
+    expect_file_lines(server, {"app.log: one", "app.log: two", "app.log: three", "app.log: 4"});
+}
+
+TEST(App, GoesOnWhereItWasAfterARestart) {
+    FakeServer server;  // never acknowledges, so old batches come again
+    Board board(server);
+    const auto log = board.dir / "app.log";
+    append(log, "from before the client\n");
+    board.cfg.log_paths = {log.string()};
+    const auto run_once = [&](const std::multiset<std::string>& expected) {
+        server.clear();
+        Daemon daemon(board.cfg);
+        ASSERT_TRUE(server.wait(has_hello));
+        expect_file_lines(server, expected);
+    };
+
+    run_once({});
+    append(log, "written while down\n");
+    run_once({"app.log: written while down"});
+
+    append(log, "before the rotation\n");
+    std::filesystem::rename(log, board.dir / "app.log.1");
+    append(log, "after the rotation\n");
+    run_once({"app.log: written while down", "app.log: before the rotation",
+              "app.log: after the rotation"});
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");

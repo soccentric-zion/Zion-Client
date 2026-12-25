@@ -1,4 +1,5 @@
 add_library(zion_log STATIC
+    FileTail.cc
     LogCollector.cc
 )
 

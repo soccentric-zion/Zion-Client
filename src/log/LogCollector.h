@@ -2,6 +2,7 @@
 // log/LogCollector.h — collects kernel, journald, and application logs,
 // batches them, spools them, and ships via the bidi stream.
 
+#include "log/FileTail.h"
 #include "spool/Spool.h"
 #include "stream/StreamClient.h"
 
@@ -9,6 +10,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -17,6 +19,7 @@ namespace zion::client {
 
 struct LogCollectorConfig {
     std::vector<std::string> extra_paths;  // additional files to tail
+    std::string offsets_path;  // remembers how far they were read
     std::string journalctl_path{"journalctl"};
     std::string cursor_path;  // remembers how far the journal was read
     // The run that lines read now belong to; "_system" when there is none.
@@ -39,7 +42,7 @@ public:
 private:
     struct Line {
         std::string text;
-        std::string source;  // "kernel", "journald", "client"
+        std::string source;  // "kernel", "journald", "client", "file"
         std::string level;
         int64_t     time_us = 0;
     };
@@ -50,6 +53,10 @@ private:
     // Takes every whole entry off the front of `buffer`.
     void parse(std::string& buffer);
     void ship_pending();
+    void add_file_line(const std::string& file, const std::string& text);
+    void open_files();
+    // Writes down how far the journal and the files have been shipped.
+    void save_positions();
 
     Spool&              spool_;
     StreamClient&       stream_;
@@ -58,6 +65,8 @@ private:
     std::thread         thread_;
     std::vector<Line>   pending_;
     std::string         cursor_;  // of the newest entry read
+    std::vector<std::unique_ptr<FileTail>> files_;
+    std::string         saved_offsets_;  // as last written
 };
 
 } // namespace zion::client

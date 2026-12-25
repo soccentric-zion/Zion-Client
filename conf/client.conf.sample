@@ -39,6 +39,8 @@ log_spool_cap_bytes    = 524288000    # 500 MiB
 
 # ---------------------------------------------------------------------------
 # Extra log paths to tail and forward to the server
+# New lines only, followed across rotation and restarts.  The files must be
+# readable by the user `zion`; the service does not see /home or /tmp.
 # ---------------------------------------------------------------------------
 
 # log_paths = [
