@@ -11,7 +11,7 @@
 
 #include <grpcpp/grpcpp.h>
 
-// ─── Real adapters (35 modules with HAL source) ───────────────────────────
+// ─── Real adapters (38 modules with HAL source) ───────────────────────────
 #include "registry/adapters/audio_interfaces_adapter.h"
 #include "registry/adapters/camera_interfaces_adapter.h"
 #include "registry/adapters/camera_module3_adapter.h"
@@ -51,7 +51,7 @@
 #include "registry/adapters/rpu_adapter.h"
 #include "registry/adapters/can_bus_adapter.h"
 
-// ─── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──
+// ─── Phase 3 — 15 new real adapters (DISABLED: HAL libs not yet implemented) ──
 // #include "registry/adapters/accelerometer_adapter.h"
 // #include "registry/adapters/analog_input_adapter.h"
 // #include "registry/adapters/battery_adapter.h"
@@ -84,7 +84,7 @@ static std::unique_ptr<AdapterRegistry> build_adapter_registry(
 {
     auto reg = std::make_unique<AdapterRegistry>();
 
-    // ── Real adapters — 35 modules with HAL C++ source ────────────────────
+    // ── Real adapters — 38 modules with HAL C++ source ────────────────────
     reg->register_adapter(std::make_unique<AudioInterfacesAdapter>());
     reg->register_adapter(std::make_unique<CameraInterfacesAdapter>());
     reg->register_adapter(std::make_unique<CameraModule3Adapter>());
@@ -124,7 +124,7 @@ static std::unique_ptr<AdapterRegistry> build_adapter_registry(
     reg->register_adapter(std::make_unique<RpuAdapter>());
     reg->register_adapter(std::make_unique<CanBusAdapter>());
 
-    // ── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──
+    // ── Phase 3 — 15 new real adapters (DISABLED: HAL libs not yet implemented) ──
     // reg->register_adapter(std::make_unique<AccelerometerAdapter>());
     // reg->register_adapter(std::make_unique<AnalogInputAdapter>());
     // reg->register_adapter(std::make_unique<BatteryAdapter>());

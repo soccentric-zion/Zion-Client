@@ -2,7 +2,7 @@ add_library(zion_registry STATIC
     ModuleRegistry.cc
     AdapterBase.cc
     AdapterRegistry.cc
-    # ── Real adapters (35 HAL-backed modules) ────────────────────────────
+    # ── Real adapters (38 HAL-backed modules) ────────────────────────────
     adapters/audio_interfaces_adapter.cc
     adapters/camera_interfaces_adapter.cc
     adapters/camera_module3_adapter.cc
@@ -42,7 +42,7 @@ add_library(zion_registry STATIC
     adapters/fpga_fabric_adapter.cc
     adapters/rpu_adapter.cc
     adapters/can_bus_adapter.cc
-    # ── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──
+    # ── Phase 3 — 15 new real adapters (DISABLED: HAL libs not yet implemented) ──
     # adapters/accelerometer_adapter.cc
     # adapters/analog_input_adapter.cc
     # adapters/battery_adapter.cc

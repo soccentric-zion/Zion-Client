@@ -55,7 +55,7 @@ The retained implementation guide below contains the repository's extended archi
 - [Supported Hardware Modules](#supported-hardware-modules)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
-- [License](#license) --- ## Overview Zion-Client provides: - **Test Orchestration**: Executes hardware validation tests via 35+ module adapters (CPU, GPU, Thermal, Storage, USB, Ethernet, etc.)
+- [License](#license) --- ## Overview Zion-Client provides: - **Test Orchestration**: Executes hardware validation tests via 38 module adapters (CPU, GPU, Thermal, Storage, USB, Ethernet, etc.)
 - **Result Serialization**: Converts HAL test results to Protocol Buffer format with proper sequencing and timestamping
 - **Durable Storage**: SQLite-based spool for result buffering and replay on network interruption
 - **Server Streaming**: Bidirectional gRPC stream to Zion-Server for commands and result delivery
@@ -77,7 +77,7 @@ The retained implementation guide below contains the repository's extended archi
 │ └──────────────┘ └──────────────┘ └───────┬───────┘ │
 │ │ │
 │ ┌──────────────┐ ┌───────▼───────┐ │
-│ │ HalService │◄───────────────────│ 35+ Adapters │ │
+│ │ HalService │◄───────────────────│ 38 Adapters  │ │
 │ │ (gRPC for │ │ (HAL Bridge) │ │
 │ │ PySDK) │ └───────────────┘ │
 │ └──────────────┘ │
@@ -215,14 +215,14 @@ Zion-Client/
 │ ├── stream/ # StreamClient (gRPC to server)
 │ ├── spool/ # Spool (SQLite3 storage)
 │ ├── run/ # RunOrchestrator (test execution)
-│ ├── registry/ # ModuleRegistry + 35+ adapters
+│ ├── registry/ # ModuleRegistry + 38 adapters
 │ │ ├── AdapterBase.h # Base class for all adapters
 │ │ ├── AdapterRegistry.h # Adapter registration/lookup
 │ │ └── adapters/ # Module-specific adapters
 │ │ ├── cpu_adapter.h
 │ │ ├── gpu_adapter.h
 │ │ ├── thermal_adapter.h
-│ │ └── ... (35+ total)
+│ │ └── ... (38 total)
 │ ├── hal_service/ # HalService gRPC endpoint
 │ ├── hal_bridge/ # ResultSerializer (HAL → Protobuf)
 │ ├── log/ # LogCollector
@@ -237,21 +237,22 @@ Zion-Client/
 │ ├── Dockerfile # ARM64 build container
 │ └── Makefile # Docker build helpers
 └── client_update/ # Design documents ├── 01_discovery.md ├── 02_plan.md └── ...
-``` --- ## Supported Hardware Modules Zion-Client includes adapters for **35 hardware modules** (with 16 additional modules planned): ### Active Modules (35) | Category | Modules |
+``` --- ## Supported Hardware Modules Zion-Client includes adapters for **38 hardware modules** (with 15 additional modules planned): ### Active Modules (38) | Category | Modules |
 |----------|---------|
 | **Compute** | CPU, GPU, Deep Learning Accelerator, Vision Accelerator |
 | **Memory** | System Memory, Storage |
 | **Thermal** | Thermal, Environmental |
 | **Power** | Power Management, Watchdog and Reset |
 | **Networking** | Ethernet, Ethernet Switch, Communication Interface |
-| **Connectivity** | USB, PCIe, External Connector |
+| **Connectivity** | USB, PCIe, External Connector, CAN Bus |
 | **Peripherals** | GPIO, Camera Interfaces, Camera Module 3, Display Interfaces |
 | **Sensors** | IMU, GNSS |
 | **Audio/Video** | Audio Interfaces, Video Encode/Decode |
 | **System** | Clock and Timing, Software Interface, System Integration |
 | **Safety** | Functional Safety, Reliability, Security Features |
 | **Debug** | Debug and Development Interfaces, MCU Interface |
-| **Specialized** | Serializer/Deserializer, PoE HAT, Sense HAT | ### Phase 3 Modules (16 — Planned) Accelerometer, Analog Input, Battery, Bluetooth, CAN Bus, eMMC, I²C, MIPI CSI, MIPI DSI, NVMe, PWM Output, RS-485, RTC, SD Card, SPI, UART ### Stub Adapter Unrecognized modules fall back to `StubAdapter`, which logs test invocations but returns honest SKIPPED results. --- ## Development ### Coding Standards - **Language**: C++17
+| **Specialized** | Serializer/Deserializer, PoE HAT, Sense HAT |
+| **Zynq** | RPU, FPGA Fabric | ### Phase 3 Modules (15 — Planned) Accelerometer, Analog Input, Battery, Bluetooth, eMMC, I²C, MIPI CSI, MIPI DSI, NVMe, PWM Output, RS-485, RTC, SD Card, SPI, UART ### Stub Adapter Unrecognized modules fall back to `StubAdapter`, which logs test invocations but returns honest SKIPPED results. --- ## Development ### Coding Standards - **Language**: C++17
 - **Style**: Follow existing conventions (see `.clang-format` if present)
 - **Logging**: Use `spdlog` macros (`spdlog::info`, `spdlog::error`, etc.)
 - **Error Handling**: Return `bool` or `Status` from init methods; log errors before returning ### Adding a New Module Adapter 1. **Create adapter files**: ```bash touch src/registry/adapters/my_module_adapter.h touch src/registry/adapters/my_module_adapter.cc ``` 2. **Implement `AdapterBase` interface**: ```cpp// my_module_adapter.h #pragma once #include "registry/AdapterBase.h" class MyModuleAdapter : public AdapterBase { public: std::string module_id const override { return "my_module"; } hal::TestResult run_test(const std::string& test_id, const TestParameters& params) override; }; ``` 3. **Register in `app.cpp`**: ```cpp #include "registry/adapters/my_module_adapter.h"// ... reg->register_adapter(std::make_unique<MyModuleAdapter>); ``` 4. **Build and test**: ```bash make build ./build/cross/bin/zion-client --config/etc/zion/client.conf ``` --- ## Troubleshooting ### Common Issues #### 1. **gRPC connection fails** ``` [ERROR] StreamClient failed to connect to 192.168.1.100:50051 ``` **Solution**: - Verify `server_address` in `/etc/zion/client.conf` - Check network connectivity: `ping 192.168.1.100` - Ensure Zion-Server is running and reachable - Check firewall rules: `sudo ufw status` #### 2. **Missing `grpc_cpp_plugin`** ``` CMake Error: grpc_cpp_plugin not found ``` **Solution**: ```bash sudo apt-get install -y protobuf-compiler-grpc # OR build from source (see Dockerfile) ``` #### 3. **Spool database locked** ``` [ERROR] Spool::init failed: database is locked ``` **Solution**: - Stop conflicting instance: `sudo systemctl stop zion-client` - Check for stale processes: `ps aux | grep zion-client` - Remove lock if safe: `rm/var/lib/zion/spool/spool.db-shm` #### 4. **Permission denied on `/var/lib/zion`** ``` [ERROR] Failed to create spool.db: Permission denied ``` **Solution**: ```bash sudo chown -R zion:zion/var/lib/zion sudo chmod 0755/var/lib/zion ``` #### 5. **HAL library not found** ``` CMake Error: Could not find Zion-HAL ``` **Solution**: - Ensure `Zion-HAL` is in sibling directory: ```bash ls -ld ../Zion-HAL # Should exist ``` - Clone HAL repository: `git clone <hal-repo> ../Zion-HAL` #### 6. **Port 50052 already in use** ``` [ERROR] HalService failed to bind: Address already in use ``` **Solution**: - Check what's using the port: `sudo lsof -i :50052` - Change `hal_service_port` in config, or kill conflicting process --- ### Debug Logging Enable verbose logging:
