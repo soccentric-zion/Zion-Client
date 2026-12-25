@@ -83,3 +83,21 @@ TEST(Shutdown, JanitorDoesNotWaitForItsNextSweep) {
     }
     std::filesystem::remove_all(dir);
 }
+
+// "Connected" means the server answered, not that a call was started.
+TEST(Stream, NotConnectedUntilTheServerAnswers) {
+    uint16_t closed_port;
+    { SilentServer s; closed_port = s.port; }
+    SilentServer silent;
+    for (const uint16_t port : {closed_port, silent.port}) {
+        StreamClient stream(to_port(port), [](const acadia::stream::ServerMessage&) {});
+        std::atomic<bool> connected{false};
+        stream.set_on_connected([&](const StreamWriteFn&) { connected = true; });
+        stream.start();
+        for (int i = 0; i < 200; ++i) {
+            if (stream.is_connected()) connected = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        EXPECT_FALSE(connected.load()) << "port " << port;
+    }
+}

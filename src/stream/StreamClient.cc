@@ -88,6 +88,19 @@ void StreamClient::run_stream() {
     auto channel = grpc::CreateChannel(target, creds);
     auto stub    = ClientService::NewStub(channel);
 
+    // A call can be started on a channel that reaches nobody, so wait for the
+    // server to answer first. Short waits keep stop() quick.
+    for (auto state = channel->GetState(true); state != GRPC_CHANNEL_READY;
+         state = channel->GetState(true)) {
+        if (!running_.load()) return;
+        if (state == GRPC_CHANNEL_TRANSIENT_FAILURE) {
+            spdlog::warn("stream: cannot reach {}", target);
+            return;
+        }
+        channel->WaitForStateChange(
+            state, std::chrono::system_clock::now() + std::chrono::milliseconds(100));
+    }
+
     grpc::ClientContext ctx;
     {
         std::lock_guard<std::mutex> lk(stop_mtx_);
