@@ -65,17 +65,8 @@ TEST(Shutdown, WaitBetweenAttemptsIsInterrupted) {
     { SilentServer s; closed_port = s.port; }
     StreamClient stream(to_port(closed_port), [](const acadia::stream::ServerMessage&) {});
     stream.start();
-    // A refused connection shows at the first write. Three failures lead to the 4 s wait.
-    int lost = 0;
-    for (int i = 0; i < 200 && lost < 3; ++i) {
-        if (stream.is_connected()) {
-            stream.send({});
-            for (int k = 0; k < 40 && stream.is_connected(); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(25));
-            if (!stream.is_connected()) ++lost;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    ASSERT_EQ(lost, 3);
+    // Attempts at 0, 1 and 3 s are refused at once; then comes the 4 s wait.
+    std::this_thread::sleep_for(std::chrono::milliseconds(4500));
     EXPECT_LT(seconds_to_stop([&] { stream.stop(); }), 0.5);
 }
 

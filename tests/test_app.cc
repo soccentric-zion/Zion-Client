@@ -73,4 +73,20 @@ TEST(App, HelloCarriesOsAndHalVersions) {
     }
 }
 
+// An idle client writes nothing, so only the read side can tell that the server
+// went away.
+TEST(App, ReconnectsAsSoonAsTheServerGoesAway) {
+    FakeServer server;
+    Board board(server);
+    Daemon daemon(board.cfg);
+    ASSERT_TRUE(server.wait(has_hello));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+    server.stop();
+    server.clear();
+    server.start();
+
+    EXPECT_TRUE(server.wait(has_hello, std::chrono::seconds(6)));
+}
+
 } // namespace

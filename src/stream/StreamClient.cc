@@ -42,8 +42,8 @@ bool StreamClient::is_connected() const noexcept {
 }
 
 bool StreamClient::send(ClientMessage msg) {
-    if (!connected_.load()) return false;
     std::lock_guard<std::mutex> lk(send_queue_mtx_);
+    if (!connected_.load()) return false;
     send_queue_.push(std::move(msg));
     return true;
 }
@@ -55,9 +55,12 @@ bool StreamClient::send(ClientMessage msg) {
 void StreamClient::stream_loop() {
     std::chrono::seconds backoff{1};
     while (running_.load()) {
+        const auto opened = std::chrono::steady_clock::now();
         run_stream();
         if (!running_.load()) break;
-        connected_.store(false);
+        // A session that held for a while was a real one: retry soon again.
+        if (std::chrono::steady_clock::now() - opened > std::chrono::seconds(5))
+            backoff = std::chrono::seconds(1);
         spdlog::warn("stream: disconnected, retry in {}s", backoff.count());
         {
             std::unique_lock<std::mutex> lk(stop_mtx_);
@@ -106,7 +109,8 @@ void StreamClient::run_stream() {
     connected_.store(true);
     spdlog::info("stream: connected to {}", target);
 
-    // Reader thread
+    // Reader thread. The read side is the first to know that the server is gone.
+    std::atomic<bool> read_ended{false};
     std::thread reader([&]{
         ServerMessage msg;
         while (stream->Read(&msg)) {
@@ -116,10 +120,11 @@ void StreamClient::run_stream() {
                 spdlog::error("stream: on_message exception: {}", e.what());
             }
         }
+        read_ended.store(true);
     });
 
     // Writer loop — drain send_queue at ~100 Hz
-    while (running_.load()) {
+    while (running_.load() && !read_ended.load()) {
         std::vector<ClientMessage> batch;
         {
             std::lock_guard<std::mutex> lk(send_queue_mtx_);
@@ -137,15 +142,21 @@ void StreamClient::run_stream() {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 done:
+    {
+        // What is still queued belongs to this stream. Results and logs are in
+        // the spool and are sent again on the next one.
+        std::lock_guard<std::mutex> lk(send_queue_mtx_);
+        connected_.store(false);
+        send_queue_ = {};
+    }
     stream->WritesDone();
+    reader.join();
     auto status = stream->Finish();
     if (!status.ok()) {
         spdlog::warn("stream: finished with error {}: {}",
                      static_cast<int>(status.error_code()),
                      status.error_message());
     }
-    reader.join();
-    connected_.store(false);
 }
 
 } // namespace zion::client
