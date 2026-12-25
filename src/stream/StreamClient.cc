@@ -25,7 +25,14 @@ void StreamClient::start() {
 }
 
 void StreamClient::stop() {
-    running_.store(false);
+    {
+        std::lock_guard<std::mutex> lk(stop_mtx_);
+        running_.store(false);
+        // A server that does not answer would keep Finish() and Read() waiting.
+        // Results are in the spool and are sent again after the next start.
+        if (ctx_) ctx_->TryCancel();
+    }
+    stop_cv_.notify_all();
     if (thread_.joinable()) thread_.join();
     connected_.store(false);
 }
@@ -52,7 +59,10 @@ void StreamClient::stream_loop() {
         if (!running_.load()) break;
         connected_.store(false);
         spdlog::warn("stream: disconnected, retry in {}s", backoff.count());
-        std::this_thread::sleep_for(backoff);
+        {
+            std::unique_lock<std::mutex> lk(stop_mtx_);
+            if (stop_cv_.wait_for(lk, backoff, [this]{ return !running_.load(); })) break;
+        }
         backoff = std::min(backoff * 2, cfg_.max_backoff);
     }
 }
@@ -76,6 +86,16 @@ void StreamClient::run_stream() {
     auto stub    = ClientService::NewStub(channel);
 
     grpc::ClientContext ctx;
+    {
+        std::lock_guard<std::mutex> lk(stop_mtx_);
+        if (!running_.load()) return;
+        ctx_ = &ctx;
+    }
+    // Declared after ctx, so it runs first: stop() never sees a dead context.
+    struct Forget {
+        StreamClient& c;
+        ~Forget() { std::lock_guard<std::mutex> lk(c.stop_mtx_); c.ctx_ = nullptr; }
+    } forget{*this};
     auto stream = stub->Connect(&ctx);
 
     if (!stream) {

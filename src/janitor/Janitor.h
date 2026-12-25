@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -35,6 +37,8 @@ private:
     JanitorConfig   cfg_;
     std::atomic<bool> running_{false};
     std::thread       thread_;
+    std::mutex              stop_mtx_;
+    std::condition_variable stop_cv_;  // wakes the loop, a sweep can be minutes away
 };
 
 } // namespace zion::client

@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -20,6 +21,10 @@
 
 // Forward declarations for generated proto types.
 // The actual header is included in StreamClient.cc.
+namespace grpc {
+    class ClientContext;
+}
+
 namespace acadia { namespace stream {
     class ClientMessage;
     class ServerMessage;
@@ -68,6 +73,10 @@ private:
     std::atomic<bool>          running_{false};
     std::atomic<bool>          connected_{false};
     std::thread                thread_;
+
+    std::mutex                 stop_mtx_;
+    std::condition_variable    stop_cv_;       // ends the wait between two attempts
+    grpc::ClientContext*       ctx_{nullptr};  // of the open call, cancelled by stop()
 
     std::mutex                             send_queue_mtx_;
     std::queue<acadia::stream::ClientMessage> send_queue_;

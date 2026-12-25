@@ -22,7 +22,11 @@ void Janitor::start() {
 }
 
 void Janitor::stop() {
-    running_.store(false);
+    {
+        std::lock_guard<std::mutex> lk(stop_mtx_);
+        running_.store(false);
+    }
+    stop_cv_.notify_all();
     if (thread_.joinable()) thread_.join();
 }
 
@@ -31,7 +35,10 @@ void Janitor::janitor_loop() {
     auto next = clock::now() + cfg_.sweep_interval;
 
     while (running_.load()) {
-        std::this_thread::sleep_until(next);
+        {
+            std::unique_lock<std::mutex> lk(stop_mtx_);
+            if (stop_cv_.wait_until(lk, next, [this]{ return !running_.load(); })) return;
+        }
         next += cfg_.sweep_interval;
         sweep();
     }

@@ -56,3 +56,29 @@ target_link_libraries(test_run_orchestrator PRIVATE
 )
 
 add_test(NAME runner_tests COMMAND test_run_orchestrator)
+
+# ---------------------------------------------------------------------------
+# test_shutdown — every thread ends at once when the daemon is stopped
+# ---------------------------------------------------------------------------
+
+add_executable(test_shutdown
+    test_shutdown.cc
+)
+
+target_include_directories(test_shutdown PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+target_link_libraries(test_shutdown PRIVATE
+    zion_janitor
+    zion_stream
+    zion_spool
+    zion_protos
+    spdlog::spdlog
+    SQLite::SQLite3
+    ${ZION_GRPC_LIBRARIES}
+    protobuf::libprotobuf
+    GTest::gtest_main
+)
+
+add_test(NAME shutdown_tests COMMAND test_shutdown)
