@@ -219,6 +219,16 @@ TEST(App, FpgaFabricAdapterRunsTheHalTests) {
     expect_runs("fpga_fabric", "testFpgaManagerPresence");
 }
 
+// The daemon runs as `zion`, which cannot create a directory in /run itself.
+TEST(App, ServiceUnitCreatesTheStatusSocketDirectory) {
+    std::set<std::string> created;
+    std::ifstream unit(ZION_UNIT_FILE);
+    for (std::string line; std::getline(unit, line);)
+        if (line.rfind("RuntimeDirectory=", 0) == 0) created.insert("/run/" + line.substr(17));
+    EXPECT_EQ(created.count(std::filesystem::path(kDiagSocketPath).parent_path().string()), 1u)
+        << kDiagSocketPath;
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");

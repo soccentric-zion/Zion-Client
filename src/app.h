@@ -17,6 +17,9 @@
 
 namespace zion::client {
 
+// Where the daemon answers status queries.  The unit file makes the directory.
+inline constexpr const char* kDiagSocketPath = "/run/zion/client.sock";
+
 // Top-level application object. Owns all subsystems.
 // Constructed in main, never copied.
 class App {

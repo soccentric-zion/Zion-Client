@@ -248,7 +248,7 @@ bool App::init() {
 
     // 7. Diagnostic socket (T045)
     diag_socket_ = std::make_unique<DiagSocket>(
-        "/run/zion/client.sock",
+        kDiagSocketPath,
         [this](const std::string& /*query*/) -> std::string {
             auto states = spool_->all_run_states();
             std::string r = R"({"connected":)";

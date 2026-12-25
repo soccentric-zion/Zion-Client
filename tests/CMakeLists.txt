@@ -96,6 +96,9 @@ target_link_libraries(test_app PRIVATE
     GTest::gtest_main
 )
 
+target_compile_definitions(test_app PRIVATE
+    ZION_UNIT_FILE="${CMAKE_SOURCE_DIR}/systemd/zion-client.service")
+
 add_test(NAME app_tests COMMAND test_app)
 
 # The test reads the module list from an installed tree.

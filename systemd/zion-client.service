@@ -11,6 +11,8 @@ Type=simple
 User=zion
 Group=zion
 WorkingDirectory=/var/lib/zion
+# /run/zion, for the status socket.
+RuntimeDirectory=zion
 StateDirectory=zion zion/spool
 # Starts BOTH listeners:
 # - ClientService (stream path → Server, default port 50051)
