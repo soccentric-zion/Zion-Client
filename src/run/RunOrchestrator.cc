@@ -5,6 +5,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 
@@ -61,6 +62,11 @@ void RunOrchestrator::on_start(const std::string& run_id) {
     ctx->module_id = cfg.module_id();
     ctx->mode      = static_cast<int>(cfg.mode());
     ctx->type_url  = ""; // set per-module when known
+    const auto& common = cfg.common();
+    if (common.interval_ms() > 0)
+        ctx->interval = std::chrono::milliseconds(common.interval_ms());
+    if (!common.run_forever() && common.duration_ms() > 0)
+        ctx->duration = std::chrono::milliseconds(common.duration_ms());
 
     // Serialize module_config Any bytes for HAL invocation.
     ctx->config_blob.resize(cfg.module_config().ByteSizeLong());
@@ -115,6 +121,15 @@ void RunOrchestrator::stop_all() {
         if (entry.thread.joinable()) entry.thread.join();
     }
     runs_.clear();
+}
+
+// Sleep in short steps so that a stop is never held up by a long interval.
+static void wait_until(const RunContext& ctx, std::chrono::steady_clock::time_point when) {
+    using clock = std::chrono::steady_clock;
+    while (!ctx.stop.load() && clock::now() < when) {
+        std::this_thread::sleep_until(
+            std::min(when, clock::now() + std::chrono::milliseconds(50)));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -251,17 +266,19 @@ void RunOrchestrator::run_single_shot(RunContext& ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// Long-term (T040) — 1 Hz loop
+// Long-term (T040) — one tick per interval until the duration is over
 // ---------------------------------------------------------------------------
 
 void RunOrchestrator::run_long_term(RunContext& ctx) {
-    spdlog::info("orchestrator: long-term run_id={} module={}",
-                 ctx.run_id, ctx.module_id);
+    spdlog::info("orchestrator: long-term run_id={} module={} interval={}ms duration={}ms",
+                 ctx.run_id, ctx.module_id, ctx.interval.count(), ctx.duration.count());
 
     using clock = std::chrono::steady_clock;
-    auto next_tick = clock::now() + std::chrono::seconds(1);
+    const auto end = ctx.duration.count() > 0 ? clock::now() + ctx.duration
+                                              : clock::time_point::max();
+    auto next_tick = clock::now();
 
-    while (!ctx.stop.load()) {
+    while (!ctx.stop.load() && clock::now() < end) {
         // Backpressure: block if spool is full
         while (spool_.result_spool_full() && !ctx.stop.load()) {
             spdlog::warn("orchestrator: spool full, pausing run_id={}", ctx.run_id);
@@ -283,13 +300,16 @@ void RunOrchestrator::run_long_term(RunContext& ctx) {
                             std::string("HAL exception: ") + e.what(), false);
         }
 
-        // Sleep until next 1 Hz tick
-        std::this_thread::sleep_until(next_tick);
-        next_tick += std::chrono::seconds(1);
+        // A slow test or a pause does not make the missed ticks run back to back.
+        next_tick = std::max(next_tick + ctx.interval, clock::now());
+        wait_until(ctx, std::min(next_tick, end));
     }
 
-    // Terminal batch: ABORTED if stop was requested mid-run.
-    flush_synthetic(ctx, hal::Status::ABORTED, "cancelled by server", true);
+    if (ctx.stop.load()) {
+        flush_synthetic(ctx, hal::Status::ABORTED, "cancelled by server", true);
+    } else {
+        flush_results(ctx, {}, true);  // the duration is over
+    }
 }
 
 // ---------------------------------------------------------------------------

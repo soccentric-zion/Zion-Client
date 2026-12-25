@@ -49,6 +49,8 @@ struct RunContext {
     std::string              run_id;
     std::string              module_id;
     int                      mode        = 0;  // acadia::stream::ExecutionMode
+    std::chrono::milliseconds interval{1000};  // between two ticks
+    std::chrono::milliseconds duration{0};     // 0 = until stopped
     std::vector<uint8_t>     config_blob;      // serialised Any
     std::atomic<bool>        paused{false};
     std::atomic<bool>        stop{false};

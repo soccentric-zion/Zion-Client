@@ -342,4 +342,56 @@ TEST(RunOrchestrator, OnlyTheSelectedTestRuns) {
     EXPECT_EQ(result.name(), "testGpioin1");
 }
 
+// ─── Interval and duration of long runs ─────────────────────────────────────
+
+std::vector<TestResultBatch> batches_of(const Spool& spool, const std::string& run_id) {
+    std::vector<TestResultBatch> out;
+    for (const auto& row : spool.fetch_unacked(1000)) {
+        TestResultBatch batch;
+        if (row.run_id == run_id &&
+            batch.ParseFromArray(row.payload.data(), static_cast<int>(row.payload.size())))
+            out.push_back(std::move(batch));
+    }
+    return out;
+}
+
+TEST(RunOrchestrator, LongRunEndsAfterItsDurationAsCompleted) {
+    for (int mode : {2 /* LONG_TERM */, 3 /* MONITORING */}) {
+        auto spool = make_mem_spool();
+        auto stream = make_stub_stream();
+        RunOrchestrator orch(*spool, stream, hal_stub_pass);
+
+        auto cfg = make_configure("run_timed", "cpu", mode);
+        cfg.mutable_common()->set_interval_ms(100);
+        cfg.mutable_common()->set_duration_ms(600);
+        orch.on_configure(cfg);
+        orch.on_start("run_timed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+
+        const auto batches = batches_of(*spool, "run_timed");
+        ASSERT_GE(batches.size(), 5u);  // 6 ticks and the final batch
+        EXPECT_LE(batches.size(), 8u);
+        EXPECT_TRUE(batches.back().terminal());
+        EXPECT_EQ(batches.back().state(), RunState::COMPLETED);
+        for (const auto& b : batches)
+            for (const auto& s : b.samples())
+                EXPECT_EQ(s.status(), hal::common::TEST_STATUS_PASS);
+    }
+}
+
+TEST(RunOrchestrator, LongIntervalDoesNotDelayTheStop) {
+    auto spool = make_mem_spool();
+    auto stream = make_stub_stream();
+    RunOrchestrator orch(*spool, stream, hal_stub_pass);
+
+    auto cfg = make_configure("run_slow", "cpu", 2);
+    cfg.mutable_common()->set_interval_ms(60000);
+    orch.on_configure(cfg);
+    orch.on_start("run_slow");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const auto t0 = std::chrono::steady_clock::now();
+    orch.stop_all();
+    EXPECT_LT(std::chrono::steady_clock::now() - t0, std::chrono::seconds(1));
+}
+
 } // namespace
