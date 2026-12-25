@@ -215,6 +215,10 @@ TEST(App, RpuAdapterRunsTheHalTests) {
     expect_runs("rpu", "testRpuRemoteprocPresence");
 }
 
+TEST(App, FpgaFabricAdapterRunsTheHalTests) {
+    expect_runs("fpga_fabric", "testFpgaManagerPresence");
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");
