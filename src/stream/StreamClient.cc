@@ -123,6 +123,10 @@ void StreamClient::run_stream() {
         read_ended.store(true);
     });
 
+    if (on_connected_) {
+        on_connected_([&](const ClientMessage& m) { return stream->Write(m); });
+    }
+
     // Writer loop — drain send_queue at ~100 Hz
     while (running_.load() && !read_ended.load()) {
         std::vector<ClientMessage> batch;

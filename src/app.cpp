@@ -194,6 +194,7 @@ bool App::init() {
 
     stream_ = std::make_unique<StreamClient>(scfg,
         [this](const ServerMessage& msg){ on_server_message(msg); });
+    stream_->set_on_connected([this](const StreamWriteFn& write){ resend(write); });
 
     // 4. Run orchestrator — wired to the adapter registry.
     auto adapter_registry = build_adapter_registry(registry_->all());
@@ -271,27 +272,9 @@ void App::run(std::atomic<bool>& shutdown) {
         spdlog::warn("app: diag socket failed: {} (continuing)", e.what());
     }
 
-    // Wait for stream to connect, then send Hello
-    for (int i = 0; i < 30 && !stream_->is_connected(); ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-    if (stream_->is_connected()) {
-        send_hello();
-        send_unacked_replay();
-    }
-
     spdlog::info("app: running — waiting for SIGTERM/SIGINT");
     while (!shutdown.load(std::memory_order_relaxed)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-        // Re-send Hello + replay if we (re)connected
-        static bool was_connected = false;
-        bool is_now = stream_->is_connected();
-        if (is_now && !was_connected) {
-            send_hello();
-            send_unacked_replay();
-        }
-        was_connected = is_now;
     }
 
     spdlog::info("app: shutdown — stopping subsystems");
@@ -346,50 +329,69 @@ void App::on_server_message(const ServerMessage& msg) {
 }
 
 // ---------------------------------------------------------------------------
-// send_hello  (T037 board registration / T048 reconnect)
+// resend  (T037 board registration / T048 reconnect replay)
 // ---------------------------------------------------------------------------
 
-void App::send_hello() {
-    ClientMessage msg;
-    auto* hello = msg.mutable_hello();
+namespace {
+
+constexpr size_t kReplayPage = 128;  // rows held in memory at a time
+
+// Writes every row `fetch` returns, page by page. False once the stream is gone.
+template <typename Row, typename Fetch, typename Fill>
+bool replay(const Fetch& fetch, const Fill& fill, const StreamWriteFn& write) {
+    int64_t cursor = 0;
+    for (std::vector<Row> page = fetch(cursor); !page.empty(); page = fetch(cursor)) {
+        for (const auto& row : page) {
+            cursor = row.rowid;
+            ClientMessage msg;
+            if (!fill(row, msg)) {
+                spdlog::warn("app: replay: failed to parse batch run_id={} seq={}",
+                             row.run_id, row.batch_seq);
+                continue;
+            }
+            if (!write(msg)) return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+void App::resend(const StreamWriteFn& write) {
+    const auto states = spool_->all_run_states();
+
+    ClientMessage first;
+    auto* hello = first.mutable_hello();
     hello->set_board_id(cfg_.client_id);
     hello->set_client_version(ZION_CLIENT_VERSION);
     hello->set_hal_version(ZION_HAL_VERSION);
     hello->set_os_version(config::read_os_version());
 
     // Attach active run states from spool
-    for (const auto& rs : spool_->all_run_states()) {
+    for (const auto& rs : states) {
         auto* ai = hello->add_runs();
         ai->set_run_id(rs.run_id);
         ai->set_state(static_cast<acadia::stream::RunState>(rs.state));
         ai->set_last_batch_seq(rs.last_seq);
     }
+    if (!write(first)) return;
+    spdlog::info("app: hello sent with {} active runs", states.size());
 
-    stream_->send(std::move(msg));
-    spdlog::info("app: hello sent with {} active runs",
-                 spool_->all_run_states().size());
-}
-
-// ---------------------------------------------------------------------------
-// send_unacked_replay  (T048 reconnect replay)
-// ---------------------------------------------------------------------------
-
-void App::send_unacked_replay() {
-    auto batches = spool_->fetch_unacked(128);
-    if (batches.empty()) return;
-    spdlog::info("app: replaying {} unacked batches", batches.size());
-    for (const auto& row : batches) {
-        TestResultBatch batch;
-        if (!batch.ParseFromArray(row.payload.data(),
-                                   static_cast<int>(row.payload.size()))) {
-            spdlog::warn("app: replay: failed to parse batch run_id={} seq={}",
-                         row.run_id, row.batch_seq);
-            continue;
-        }
-        ClientMessage msg;
-        *msg.mutable_result_batch() = std::move(batch);
-        stream_.get()->send(std::move(msg));
-    }
+    const bool alive = replay<BatchRow>(
+        [this](int64_t after) { return spool_->fetch_unacked(kReplayPage, after); },
+        [](const BatchRow& row, ClientMessage& msg) {
+            return msg.mutable_result_batch()->ParseFromArray(
+                row.payload.data(), static_cast<int>(row.payload.size()));
+        },
+        write);
+    if (!alive) return;
+    replay<LogRow>(
+        [this](int64_t after) { return spool_->fetch_unacked_logs(kReplayPage, after); },
+        [](const LogRow& row, ClientMessage& msg) {
+            return msg.mutable_log_batch()->ParseFromArray(
+                row.payload.data(), static_cast<int>(row.payload.size()));
+        },
+        write);
 }
 
 } // namespace zion::client

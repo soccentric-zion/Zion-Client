@@ -26,6 +26,7 @@ struct BatchRow {
     int64_t     batch_seq   = 0;
     int64_t     created_at  = 0;  // nanoseconds since epoch
     Bytes       payload;
+    int64_t     rowid       = 0;  // cursor for the next fetch
 };
 
 struct LogRow {
@@ -33,6 +34,7 @@ struct LogRow {
     int64_t     batch_seq   = 0;
     int64_t     created_at  = 0;
     Bytes       payload;
+    int64_t     rowid       = 0;
 };
 
 class Spool {
@@ -59,9 +61,10 @@ public:
     // Mark a batch as acked.
     void ack_batch(const std::string& run_id, int64_t batch_seq);
 
-    // Fetch at most `limit` unacked rows, ordered by created_at asc.
-    // Cursor-based: pass last seen created_at/batch_seq for pagination.
-    std::vector<BatchRow> fetch_unacked(size_t limit = 32) const;
+    // Fetch at most `limit` unacked rows, oldest first.
+    // For the next page pass the rowid of the last row seen.
+    std::vector<BatchRow> fetch_unacked(size_t limit = 32,
+                                        int64_t after_rowid = 0) const;
 
     // Purge acked rows older than cutoff_ns (nanoseconds since epoch).
     void purge_acked(int64_t cutoff_ns);
@@ -75,7 +78,8 @@ public:
 
     void ack_log(const std::string& run_id, int64_t batch_seq);
 
-    std::vector<LogRow> fetch_unacked_logs(size_t limit = 64) const;
+    std::vector<LogRow> fetch_unacked_logs(size_t limit = 64,
+                                           int64_t after_rowid = 0) const;
 
     // Drop-oldest eviction for logs (logs are less precious than results).
     void evict_oldest_logs(size_t n);

@@ -35,8 +35,8 @@ public:
 
 private:
     void on_server_message(const acadia::stream::ServerMessage& msg);
-    void send_hello();
-    void send_unacked_replay();
+    // Hello, then every result and log batch the server has not acked.
+    void resend(const StreamWriteFn& write);
 
     config::ClientConfig       cfg_;
 

@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <set>
 #include <thread>
 #include <unistd.h>
 
@@ -87,6 +88,48 @@ TEST(App, ReconnectsAsSoonAsTheServerGoesAway) {
     server.start();
 
     EXPECT_TRUE(server.wait(has_hello, std::chrono::seconds(6)));
+}
+
+// Far more than the client ever held in one query, results and logs alike.
+TEST(App, ResendsEverythingUnsentOnEveryConnect) {
+    FakeServer server;
+    Board board(server);
+    {
+        Spool spool(board.cfg.spool_path);
+        for (int i = 1; i <= 300; ++i) {
+            TestResultBatch batch;
+            batch.set_run_id("old-run");
+            batch.set_batch_seq(i);
+            const auto bytes = batch.SerializeAsString();
+            spool.insert_batch("old-run", i, Bytes(bytes.begin(), bytes.end()));
+        }
+        for (int i = 1; i <= 200; ++i) {
+            LogBatch batch;
+            batch.set_run_id("_system");
+            batch.set_batch_seq(i);
+            const auto bytes = batch.SerializeAsString();
+            spool.insert_log("_system", i, Bytes(bytes.begin(), bytes.end()));
+        }
+    }
+    auto all_of_it = [](const std::vector<ClientMessage>& msgs) {
+        std::set<int64_t> results, logs;
+        for (const auto& m : msgs) {
+            if (m.has_result_batch()) results.insert(m.result_batch().batch_seq());
+            if (m.has_log_batch()) logs.insert(m.log_batch().batch_seq());
+        }
+        return results.size() == 300 && logs.size() == 200;
+    };
+
+    Daemon daemon(board.cfg);
+    ASSERT_TRUE(server.wait(all_of_it));
+    EXPECT_TRUE(server.received().front().has_hello());
+
+    // Nothing was acked, so the next connection gets the same again.
+    server.stop();
+    server.clear();
+    server.start();
+    ASSERT_TRUE(server.wait(all_of_it));
+    EXPECT_TRUE(server.received().front().has_hello());
 }
 
 } // namespace

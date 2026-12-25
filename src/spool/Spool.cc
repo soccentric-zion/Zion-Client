@@ -189,14 +189,15 @@ void Spool::ack_batch(const std::string& run_id, int64_t batch_seq) {
     sqlite3_finalize(stmt);
 }
 
-std::vector<BatchRow> Spool::fetch_unacked(size_t limit) const {
+std::vector<BatchRow> Spool::fetch_unacked(size_t limit, int64_t after_rowid) const {
     std::lock_guard<std::mutex> lk(mtx_);
     const char* sql =
-        "SELECT run_id, batch_seq, created_at, payload FROM batches "
-        "WHERE acked=0 ORDER BY created_at ASC LIMIT ?";
+        "SELECT run_id, batch_seq, created_at, payload, rowid FROM batches "
+        "WHERE acked=0 AND rowid > ? ORDER BY rowid LIMIT ?";
     sqlite3_stmt* stmt;
     sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr);
-    sqlite3_bind_int64(stmt, 1, static_cast<int64_t>(limit));
+    sqlite3_bind_int64(stmt, 1, after_rowid);
+    sqlite3_bind_int64(stmt, 2, static_cast<int64_t>(limit));
     std::vector<BatchRow> rows;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
         BatchRow r;
@@ -207,6 +208,7 @@ std::vector<BatchRow> Spool::fetch_unacked(size_t limit) const {
         int bytes        = sqlite3_column_bytes(stmt, 3);
         r.payload.assign(static_cast<const uint8_t*>(blob),
                          static_cast<const uint8_t*>(blob) + bytes);
+        r.rowid = sqlite3_column_int64(stmt, 4);
         rows.push_back(std::move(r));
     }
     sqlite3_finalize(stmt);
@@ -291,14 +293,15 @@ void Spool::ack_log(const std::string& run_id, int64_t batch_seq) {
     sqlite3_finalize(stmt);
 }
 
-std::vector<LogRow> Spool::fetch_unacked_logs(size_t limit) const {
+std::vector<LogRow> Spool::fetch_unacked_logs(size_t limit, int64_t after_rowid) const {
     std::lock_guard<std::mutex> lk(mtx_);
     const char* sql =
-        "SELECT run_id, batch_seq, created_at, payload FROM log_batches "
-        "WHERE acked=0 ORDER BY created_at ASC LIMIT ?";
+        "SELECT run_id, batch_seq, created_at, payload, rowid FROM log_batches "
+        "WHERE acked=0 AND rowid > ? ORDER BY rowid LIMIT ?";
     sqlite3_stmt* stmt;
     sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr);
-    sqlite3_bind_int64(stmt, 1, static_cast<int64_t>(limit));
+    sqlite3_bind_int64(stmt, 1, after_rowid);
+    sqlite3_bind_int64(stmt, 2, static_cast<int64_t>(limit));
     std::vector<LogRow> rows;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
         LogRow r;
@@ -309,6 +312,7 @@ std::vector<LogRow> Spool::fetch_unacked_logs(size_t limit) const {
         int bytes        = sqlite3_column_bytes(stmt, 3);
         r.payload.assign(static_cast<const uint8_t*>(blob),
                          static_cast<const uint8_t*>(blob) + bytes);
+        r.rowid = sqlite3_column_int64(stmt, 4);
         rows.push_back(std::move(r));
     }
     sqlite3_finalize(stmt);

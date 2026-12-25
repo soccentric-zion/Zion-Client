@@ -35,6 +35,12 @@ namespace zion::client {
 // Callback invoked on every incoming ServerMessage.
 using ServerMessageCb = std::function<void(const acadia::stream::ServerMessage&)>;
 
+// Writes one message on the new stream; false once the stream is gone.
+using StreamWriteFn = std::function<bool(const acadia::stream::ClientMessage&)>;
+
+// Called on every new stream. What it writes goes out before anything queued.
+using ConnectedCb = std::function<void(const StreamWriteFn&)>;
+
 struct StreamClientConfig {
     std::string server_address;
     uint16_t    server_port{50051};
@@ -51,6 +57,9 @@ public:
 
     StreamClient(const StreamClient&)            = delete;
     StreamClient& operator=(const StreamClient&) = delete;
+
+    // Set before start().
+    void set_on_connected(ConnectedCb cb) { on_connected_ = std::move(cb); }
 
     // Start the stream thread. Non-blocking.
     void start();
@@ -70,6 +79,7 @@ private:
 
     StreamClientConfig         cfg_;
     ServerMessageCb            on_message_;
+    ConnectedCb                on_connected_;
     std::atomic<bool>          running_{false};
     std::atomic<bool>          connected_{false};
     std::thread                thread_;
