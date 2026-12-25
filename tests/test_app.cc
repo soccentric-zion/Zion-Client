@@ -211,6 +211,10 @@ TEST(App, CanBusAdapterRunsTheHalTests) {
     expect_runs("can_bus", "testCanInterfacePresence");
 }
 
+TEST(App, RpuAdapterRunsTheHalTests) {
+    expect_runs("rpu", "testRpuRemoteprocPresence");
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");

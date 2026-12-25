@@ -47,6 +47,7 @@
 #include "registry/adapters/video_encode_decode_adapter.h"
 #include "registry/adapters/vision_accelerator_adapter.h"
 #include "registry/adapters/watchdog_and_reset_adapter.h"
+#include "registry/adapters/rpu_adapter.h"
 #include "registry/adapters/can_bus_adapter.h"
 
 // ─── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──
@@ -118,6 +119,7 @@ static std::unique_ptr<AdapterRegistry> build_adapter_registry(
     reg->register_adapter(std::make_unique<VideoEncodeDecodeAdapter>());
     reg->register_adapter(std::make_unique<VisionAcceleratorAdapter>());
     reg->register_adapter(std::make_unique<WatchdogAndResetAdapter>());
+    reg->register_adapter(std::make_unique<RpuAdapter>());
     reg->register_adapter(std::make_unique<CanBusAdapter>());
 
     // ── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──

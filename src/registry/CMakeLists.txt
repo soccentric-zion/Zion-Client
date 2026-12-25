@@ -39,6 +39,7 @@ add_library(zion_registry STATIC
     adapters/video_encode_decode_adapter.cc
     adapters/vision_accelerator_adapter.cc
     adapters/watchdog_and_reset_adapter.cc
+    adapters/rpu_adapter.cc
     adapters/can_bus_adapter.cc
     # ── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──
     # adapters/accelerometer_adapter.cc
