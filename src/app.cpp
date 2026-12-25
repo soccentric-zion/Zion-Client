@@ -47,13 +47,13 @@
 #include "registry/adapters/video_encode_decode_adapter.h"
 #include "registry/adapters/vision_accelerator_adapter.h"
 #include "registry/adapters/watchdog_and_reset_adapter.h"
+#include "registry/adapters/can_bus_adapter.h"
 
 // ─── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──
 // #include "registry/adapters/accelerometer_adapter.h"
 // #include "registry/adapters/analog_input_adapter.h"
 // #include "registry/adapters/battery_adapter.h"
 // #include "registry/adapters/bluetooth_adapter.h"
-// #include "registry/adapters/can_bus_adapter.h"
 // #include "registry/adapters/emmc_adapter.h"
 // #include "registry/adapters/i2c_adapter.h"
 // #include "registry/adapters/mipi_csi_adapter.h"
@@ -118,13 +118,13 @@ static std::unique_ptr<AdapterRegistry> build_adapter_registry(
     reg->register_adapter(std::make_unique<VideoEncodeDecodeAdapter>());
     reg->register_adapter(std::make_unique<VisionAcceleratorAdapter>());
     reg->register_adapter(std::make_unique<WatchdogAndResetAdapter>());
+    reg->register_adapter(std::make_unique<CanBusAdapter>());
 
     // ── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──
     // reg->register_adapter(std::make_unique<AccelerometerAdapter>());
     // reg->register_adapter(std::make_unique<AnalogInputAdapter>());
     // reg->register_adapter(std::make_unique<BatteryAdapter>());
     // reg->register_adapter(std::make_unique<BluetoothAdapter>());
-    // reg->register_adapter(std::make_unique<CanBusAdapter>());
     // reg->register_adapter(std::make_unique<EmmcAdapter>());
     // reg->register_adapter(std::make_unique<I2cAdapter>());
     // reg->register_adapter(std::make_unique<MipiCsiAdapter>());

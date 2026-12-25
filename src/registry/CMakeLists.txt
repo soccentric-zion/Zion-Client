@@ -39,12 +39,12 @@ add_library(zion_registry STATIC
     adapters/video_encode_decode_adapter.cc
     adapters/vision_accelerator_adapter.cc
     adapters/watchdog_and_reset_adapter.cc
+    adapters/can_bus_adapter.cc
     # ── Phase 3 — 16 new real adapters (DISABLED: HAL libs not yet implemented) ──
     # adapters/accelerometer_adapter.cc
     # adapters/analog_input_adapter.cc
     # adapters/battery_adapter.cc
     # adapters/bluetooth_adapter.cc
-    # adapters/can_bus_adapter.cc
     # adapters/emmc_adapter.cc
     # adapters/i2c_adapter.cc
     # adapters/mipi_csi_adapter.cc

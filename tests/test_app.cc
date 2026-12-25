@@ -169,6 +169,48 @@ TEST(App, RefusesModulesItCannotRun) {
     EXPECT_TRUE(acks["cpu"].error().empty());
 }
 
+// A run of one test of `module`, asked for by the server, returns that test.
+void expect_runs(const std::string& module, const std::string& test) {
+    FakeServer server;
+    Board board(server);
+    board.cfg.modules_yaml_path = (board.dir / "modules.yaml").string();
+    std::ofstream(board.cfg.modules_yaml_path) << "modules:\n  - id: " << module << "\n";
+    Daemon daemon(board.cfg);
+    ASSERT_TRUE(server.wait(has_hello));
+
+    ServerMessage msg;
+    auto* configure = msg.mutable_configure_run();
+    configure->set_run_id("run");
+    configure->set_module_id(module);
+    configure->set_mode(hal::common::SINGLE_SHOT);
+    // The module's Config with test_names = [test].
+    configure->mutable_module_config()->set_value(
+        std::string("\x0a") + static_cast<char>(test.size()) + test);
+    server.send(msg);
+    ServerMessage start;
+    start.mutable_start_run()->set_run_id("run");
+    server.send(start);
+
+    TestResultBatch batch;
+    ASSERT_TRUE(server.wait([&](const std::vector<ClientMessage>& msgs) {
+        for (const auto& m : msgs) {
+            if (m.has_configure_ack() && !m.configure_ack().ok()) return true;
+            if (m.has_result_batch()) batch = m.result_batch();
+        }
+        return batch.terminal();
+    }));
+    ASSERT_EQ(batch.samples_size(), 1) << "the run was refused";
+    hal::common::TestResult result;
+    ASSERT_TRUE(batch.samples(0).payload().UnpackTo(&result));
+    EXPECT_EQ(result.module_id(), module);
+    EXPECT_EQ(result.name(), test);
+    EXPECT_NE(result.output().status(), hal::common::TEST_STATUS_UNSPECIFIED);
+}
+
+TEST(App, CanBusAdapterRunsTheHalTests) {
+    expect_runs("can_bus", "testCanInterfacePresence");
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");
