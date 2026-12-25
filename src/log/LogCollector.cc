@@ -236,7 +236,8 @@ void LogCollector::ship_pending() {
     const std::string run_id = cfg_.run_id ? cfg_.run_id() : "_system";
     LogBatch batch;
     batch.set_run_id(run_id);
-    batch.set_batch_seq(++batch_seq_);
+    const int64_t seq = spool_.next_log_seq();
+    batch.set_batch_seq(seq);
 
     for (const auto& line : pending_) {
         auto* l = batch.add_lines();
@@ -252,7 +253,7 @@ void LogCollector::ship_pending() {
     // Spool
     Bytes bytes(batch.ByteSizeLong());
     batch.SerializeToArray(bytes.data(), static_cast<int>(bytes.size()));
-    const bool stored = spool_.insert_log(run_id, batch_seq_, bytes);
+    const bool stored = spool_.insert_log(run_id, seq, bytes);
     // Only now may a restart skip these entries.
     if (stored && !cfg_.cursor_path.empty()) {
         const std::string tmp = cfg_.cursor_path + ".tmp";

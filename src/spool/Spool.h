@@ -76,6 +76,10 @@ public:
     bool insert_log(const std::string& run_id, int64_t batch_seq,
                     const Bytes& payload);
 
+    // The number for a new log batch.  It never repeats, also not after a
+    // restart, so a new batch does not replace an unsent one.
+    int64_t next_log_seq();
+
     // Remove a log batch the server has acked.
     void ack_log(const std::string& run_id, int64_t batch_seq);
 

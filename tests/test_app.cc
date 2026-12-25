@@ -338,6 +338,34 @@ TEST(App, ShipsTheJournal) {
     EXPECT_NE(args.find("--after-cursor=c3"), std::string::npos) << args;
 }
 
+TEST(App, KeepsUnsentLogsAcrossARestart) {
+    FakeServer server;  // never acknowledges
+    Board board(server);
+    board.cfg.journalctl_path = fake_journalctl(board.dir);
+    for (const char* text : {"before", "after"}) {
+        std::ofstream(board.dir / "entries") << entry(text, "journal", 6, "test", text);
+        server.clear();
+        Daemon daemon(board.cfg);
+        ASSERT_TRUE(server.wait([&](const std::vector<ClientMessage>& msgs) {
+            for (const auto& l : log_lines(msgs))
+                if (l.text() == std::string("test: ") + text) return true;
+            return false;
+        }));
+    }
+
+    std::set<std::string> kept;
+    std::set<int64_t> numbers;
+    for (const auto& row : Spool(board.cfg.spool_path).fetch_unacked_logs()) {
+        LogBatch batch;
+        ASSERT_TRUE(batch.ParseFromArray(row.payload.data(), static_cast<int>(row.payload.size())));
+        EXPECT_EQ(batch.batch_seq(), row.batch_seq);
+        numbers.insert(row.batch_seq);
+        for (const auto& l : batch.lines()) kept.insert(l.text());
+    }
+    EXPECT_EQ(kept, (std::set<std::string>{"test: before", "test: after"}));
+    EXPECT_EQ(numbers.size(), 2u);
+}
+
 // Lines carry a run's id only while that run is going on.
 TEST(App, LogsAfterARunBelongToNoRun) {
     FakeServer server;

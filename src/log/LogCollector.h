@@ -58,7 +58,6 @@ private:
     std::thread         thread_;
     std::vector<Line>   pending_;
     std::string         cursor_;  // of the newest entry read
-    int64_t             batch_seq_ = 0;
 };
 
 } // namespace zion::client

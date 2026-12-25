@@ -281,6 +281,19 @@ bool Spool::insert_log(const std::string& run_id, int64_t batch_seq,
     return rc == SQLITE_DONE;
 }
 
+int64_t Spool::next_log_seq() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    // Never below a batch still here: an older client kept no counter.
+    exec("INSERT INTO spool_meta(key, value) VALUES ('log_seq', "
+         "  (SELECT COALESCE(MAX(batch_seq), 0) + 1 FROM log_batches)) "
+         "ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1");
+    sqlite3_stmt* stmt;
+    sqlite3_prepare_v2(db_, "SELECT value FROM spool_meta WHERE key='log_seq'", -1, &stmt, nullptr);
+    const int64_t seq = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
+    sqlite3_finalize(stmt);
+    return seq;
+}
+
 void Spool::ack_log(const std::string& run_id, int64_t batch_seq) {
     std::lock_guard<std::mutex> lk(mtx_);
     // The server has it, and nothing on the board reads it again.
