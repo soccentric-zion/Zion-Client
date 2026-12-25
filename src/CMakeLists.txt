@@ -20,17 +20,17 @@ add_subdirectory(hal_service)
 # Main executable
 # ---------------------------------------------------------------------------
 
-add_executable(zion-client
-    main.cpp
+# Everything except main(), so the tests can run the whole daemon.
+add_library(zion_app STATIC
     app.cpp
 )
 
-target_include_directories(zion-client PRIVATE
+target_include_directories(zion_app PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/../Zion-HAL/src
 )
 
-target_link_libraries(zion-client PRIVATE
+target_link_libraries(zion_app PUBLIC
     zion_config
     zion_diag
     zion_hal_bridge
@@ -51,8 +51,21 @@ target_link_libraries(zion-client PRIVATE
     protobuf::libprotobuf
 )
 
-target_compile_definitions(zion-client PRIVATE
+# The HAL the client is built from is the HAL it runs.
+get_target_property(ZION_HAL_VERSION acu_full_test_shared VERSION)
+
+target_compile_definitions(zion_app PUBLIC
     ZION_CLIENT_VERSION="${PROJECT_VERSION}"
+    ZION_HAL_VERSION="${ZION_HAL_VERSION}"
 )
 
+add_executable(zion-client
+    main.cpp
+)
+
+target_link_libraries(zion-client PRIVATE
+    zion_app
+)
+
+set_compiler_warnings(zion_app)
 set_compiler_warnings(zion-client)

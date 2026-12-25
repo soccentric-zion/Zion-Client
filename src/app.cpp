@@ -7,6 +7,7 @@
 #include "client_service.pb.h"
 #include "registry/AdapterRegistry.h"
 #include "hal_service/HalServiceImpl.h"
+#include "config/os_release.h"
 
 #include <grpcpp/grpcpp.h>
 
@@ -353,6 +354,8 @@ void App::send_hello() {
     auto* hello = msg.mutable_hello();
     hello->set_board_id(cfg_.client_id);
     hello->set_client_version(ZION_CLIENT_VERSION);
+    hello->set_hal_version(ZION_HAL_VERSION);
+    hello->set_os_version(config::read_os_version());
 
     // Attach active run states from spool
     for (const auto& rs : spool_->all_run_states()) {

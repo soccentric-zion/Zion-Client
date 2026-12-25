@@ -82,3 +82,18 @@ target_link_libraries(test_shutdown PRIVATE
 )
 
 add_test(NAME shutdown_tests COMMAND test_shutdown)
+
+# ---------------------------------------------------------------------------
+# test_app — the whole daemon against a fake server
+# ---------------------------------------------------------------------------
+
+add_executable(test_app
+    test_app.cc
+)
+
+target_link_libraries(test_app PRIVATE
+    zion_app
+    GTest::gtest_main
+)
+
+add_test(NAME app_tests COMMAND test_app)
