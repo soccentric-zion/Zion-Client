@@ -229,6 +229,36 @@ TEST(App, ServiceUnitCreatesTheStatusSocketDirectory) {
         << kDiagSocketPath;
 }
 
+// A killed daemon leaves its runs marked as going on; nothing runs them now.
+TEST(App, ReportsRunsFromBeforeARestartAsFailed) {
+    FakeServer server;
+    Board board(server);
+    {
+        Spool spool(board.cfg.spool_path);
+        spool.upsert_run_state("running", RUNNING, 3);
+        spool.upsert_run_state("paused", PAUSED, 1);
+        spool.upsert_run_state("configured", CONFIGURED, 0);
+        // Finished, with a result still to be delivered.
+        spool.upsert_run_state("done", COMPLETED, 1);
+        TestResultBatch batch;
+        batch.set_run_id("done");
+        batch.set_batch_seq(1);
+        const auto bytes = batch.SerializeAsString();
+        spool.insert_batch("done", 1, Bytes(bytes.begin(), bytes.end()));
+    }
+    Daemon daemon(board.cfg);
+    ASSERT_TRUE(server.wait(has_hello));
+
+    std::map<std::string, RunState> states;
+    const auto received = server.received();
+    for (const auto& run : received.front().hello().runs())
+        states[run.run_id()] = run.state();
+    EXPECT_EQ(states, (std::map<std::string, RunState>{{"running", FAILED},
+                                                       {"paused", FAILED},
+                                                       {"configured", FAILED},
+                                                       {"done", COMPLETED}}));
+}
+
 // A client whose config says nothing about modules finds the installed list.
 TEST(App, FreshClientListsTheInstalledModules) {
     const char* stage = std::getenv("ZION_STAGE");

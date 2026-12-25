@@ -384,6 +384,14 @@ void Spool::delete_run_state(const std::string& run_id) {
     sqlite3_finalize(stmt);
 }
 
+void Spool::fail_unfinished_runs() {
+    static_assert(acadia::stream::CONFIGURED == 1 && acadia::stream::RUNNING == 2 &&
+                  acadia::stream::PAUSED == 3 && acadia::stream::FAILED == 5,
+                  "states in the query below");
+    std::lock_guard<std::mutex> lk(mtx_);
+    exec("UPDATE run_states SET state=5 WHERE state IN (1, 2, 3)");
+}
+
 void Spool::forget_finished_runs() {
     static_assert(acadia::stream::COMPLETED == 4 && acadia::stream::FAILED == 5 &&
                   acadia::stream::CANCELLED == 6, "finished states in the query below");

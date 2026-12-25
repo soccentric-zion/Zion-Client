@@ -24,7 +24,10 @@ RunOrchestrator::RunOrchestrator(Spool& spool,
                                    RefusalFn refusal)
     : spool_(spool), stream_(stream), hal_fn_(std::move(hal_fn)),
       refusal_(std::move(refusal)) {
-    spool_.forget_finished_runs();  // left over from before a restart
+    // Left over from before a restart. The failed ones stay listed, so the
+    // next hello tells the server.
+    spool_.forget_finished_runs();
+    spool_.fail_unfinished_runs();
 }
 
 RunOrchestrator::~RunOrchestrator() {
